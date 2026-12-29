@@ -30,6 +30,8 @@ const game = {
     ],
   },
   ink: { progress: 0, pulse: 0, warningTimer: 0 },
+  audio: { context: null, master: null, musicStarted: false, lastBoilSound: 0, lastInkSound: 0 },
+  transition: { lastScreen: "menu", fade: 0 },
   tutorial: { component: false, rhythm: false, boil: false, elevation: false, measurement: false, conveyor: false, complete: false },
 };
 
@@ -42,6 +44,47 @@ function resizeCanvas() {
   canvas.height = Math.floor(game.height * pixelRatio);
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 }
+
+function ensureAudio() {
+  if (!game.settings.sound) return null;
+  if (!game.audio.context) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return null;
+    game.audio.context = new AudioContext();
+    game.audio.master = game.audio.context.createGain();
+    game.audio.master.gain.value = 0.18;
+    game.audio.master.connect(game.audio.context.destination);
+  }
+  if (game.audio.context.state === "suspended") game.audio.context.resume();
+  return game.audio.context;
+}
+
+function playTone(frequency, duration = 0.12, type = "sine", volume = 0.08, delay = 0) {
+  const audioContext = ensureAudio();
+  if (!audioContext) return;
+  const now = audioContext.currentTime + delay;
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  oscillator.type = type; oscillator.frequency.setValueAtTime(frequency, now);
+  gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(volume, now + 0.015); gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  oscillator.connect(gain); gain.connect(game.audio.master); oscillator.start(now); oscillator.stop(now + duration + 0.02);
+}
+
+function startMusic() {
+  const audioContext = ensureAudio();
+  if (!audioContext || game.audio.musicStarted) return;
+  const drone = audioContext.createOscillator(); const harmony = audioContext.createOscillator(); const musicGain = audioContext.createGain();
+  drone.type = "sine"; harmony.type = "triangle"; drone.frequency.value = 110; harmony.frequency.value = 164.81; musicGain.gain.value = 0.035;
+  drone.connect(musicGain); harmony.connect(musicGain); musicGain.connect(game.audio.master); drone.start(); harmony.start();
+  game.audio.musicStarted = true;
+}
+
+function playActivationSound(success = true) {
+  playTone(success ? 520 : 150, success ? 0.16 : 0.22, success ? "triangle" : "sawtooth", success ? 0.1 : 0.06);
+  if (success) playTone(780, 0.12, "sine", 0.06, 0.06);
+}
+
+function playTransitionSound() { playTone(230, 0.18, "sine", 0.05); playTone(460, 0.16, "triangle", 0.04, 0.08); }
 
 function drawParchment() {
   const { width, height } = game;
@@ -239,6 +282,14 @@ function drawGameHUD() {
     [`INK ${Math.round(ink.progress)}% ${inkStatus}`, ink.progress >= 80 ? "#f0a08c" : "#f3d994"],
   ];
   fields.forEach(([label, color], index) => drawText(label, x + hudWidth * ((index + 0.5) / fields.length), y + hudHeight * 0.63, "bold 10px Georgia, serif", color));
+  context.restore();
+}
+
+function drawTransitionOverlay() {
+  if (game.transition.fade <= 0) return;
+  context.save();
+  context.fillStyle = `rgba(28, 12, 14, ${game.transition.fade * 0.28})`;
+  context.fillRect(0, 0, game.width, game.height);
   context.restore();
 }
 
@@ -507,6 +558,7 @@ function drawScreen() {
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
   drawMarginaliaInk();
   drawGameHUD();
+  drawTransitionOverlay();
 }
 
 function activateButton(button) {
@@ -517,7 +569,7 @@ function activateButton(button) {
   else if (action === "settings") game.screen = "settings";
   else if (action === "level-selection") game.screen = "levels";
   else if (action === "menu") game.screen = "menu";
-  else if (action === "toggle-sound") game.settings.sound = !game.settings.sound;
+  else if (action === "toggle-sound") { game.settings.sound = !game.settings.sound; if (game.audio.master) game.audio.master.gain.value = game.settings.sound ? 0.18 : 0; if (game.settings.sound) startMusic(); }
   else if (action === "toggle-candlelight") game.settings.candlelight = !game.settings.candlelight;
   else if (action === "toggle-boil") {
     if (game.instrument.boiling) {
@@ -530,6 +582,7 @@ function activateButton(button) {
       game.instrument.boiling = true;
       game.instrument.selected = "heater";
       game.instrument.lastMeasurement = "Boiling active - tubes responding";
+      playTone(180, 0.2, "sine", 0.05);
     }
   }
   else if (action === "rhythm-strike") {
@@ -544,6 +597,7 @@ function activateButton(button) {
       game.rhythm.feedback = perfect ? `Perfect strike! +${150 + game.rhythm.streak * 25}` : `Good strike! +${75 + game.rhythm.streak * 10}`;
       game.rhythm.feedbackTimer = 1.6;
       game.rhythm.flash = 1;
+      playActivationSound(true);
       if (game.rhythm.activations % 3 === 0) {
         game.conveyors.lanes.forEach((lane) => { lane.direction *= -1; });
         game.conveyors.reversalFlash = 2.4;
@@ -570,6 +624,7 @@ function activateButton(button) {
       game.rhythm.feedback = accuracy < 0.22 ? "Close - strike inside the gold zone" : "Missed timing - follow the marker";
       game.rhythm.feedbackTimer = 1.6;
       game.rhythm.flash = 0;
+      playActivationSound(false);
     }
   }
   else if (action === "heat-up") { game.instrument.heat = Math.min(100, game.instrument.heat + 5); game.instrument.lastMeasurement = `Heat adjusted to ${game.instrument.heat}%`; }
@@ -689,10 +744,12 @@ function conveyorAt(x, y) {
 
 function canvasPosition(event) { const bounds = canvas.getBoundingClientRect(); return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }; }
 
+canvas.addEventListener("pointerdown", () => { startMusic(); });
 canvas.addEventListener("pointermove", (event) => { const point = canvasPosition(event); game.hoverButton = getButtons().findIndex((button) => buttonAt(point.x, point.y) === button); });
 canvas.addEventListener("pointerleave", () => { game.hoverButton = -1; });
 canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); const conveyor = conveyorAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (conveyor !== null) { game.conveyors.selectedLane = conveyor; game.elevation.feedback = `Conveyor lane ${conveyor + 1} selected`; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; markTutorial("component"); } } });
 canvas.addEventListener("keydown", (event) => {
+  startMusic();
   const buttons = getButtons();
   if (game.screen === "play" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); game.elevation.indicator = Math.max(0, Math.min(1, game.elevation.indicator + (event.key === "ArrowUp" ? -0.03 : 0.03))); game.elevation.feedback = "Marker adjusted - press Measure"; }
   else if (event.key === "ArrowDown" || event.key === "ArrowRight") { event.preventDefault(); game.selectedButton = (game.selectedButton + 1) % buttons.length; }
@@ -718,6 +775,12 @@ canvas.addEventListener("keydown", (event) => {
 
 function update(deltaTime) {
   game.elapsed += deltaTime;
+  if (game.transition.lastScreen !== game.screen) {
+    game.transition.lastScreen = game.screen;
+    game.transition.fade = 1;
+    playTransitionSound();
+  }
+  game.transition.fade = Math.max(0, game.transition.fade - deltaTime * 2.8);
   game.rhythm.phase = (game.elapsed * (game.level === 2 ? 1.05 : 0.72)) % 1;
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
@@ -729,6 +792,7 @@ function update(deltaTime) {
     if (game.ink.progress >= 80 && game.ink.warningTimer === 0) {
       game.ink.warningTimer = 2;
       game.elevation.feedback = "Marginalia ink is obscuring the page";
+      if (game.audio.lastInkSound <= game.elapsed) { playTone(120, 0.3, "sawtooth", 0.035); game.audio.lastInkSound = game.elapsed + 2; }
     }
   }
   game.elevation.feedbackTimer = Math.max(0, game.elevation.feedbackTimer - deltaTime);
@@ -745,11 +809,13 @@ function update(deltaTime) {
       game.conveyors.lastTransfer = `Sample delivered (${game.conveyors.transfers})`;
       game.elevation.feedback = "Measurement delivered through the conveyor";
       markTutorial("conveyor");
+      playTone(680, 0.1, "square", 0.045);
     }
   });
   if (game.instrument.boiling) {
     game.instrument.boilProgress = Math.min(100, game.instrument.boilProgress + deltaTime * (4 + game.instrument.heat * 0.08));
     game.instrument.bubbles += deltaTime * 8;
+    if (game.elapsed >= game.audio.lastBoilSound) { playTone(210 + Math.random() * 90, 0.08, "sine", 0.025); game.audio.lastBoilSound = game.elapsed + 0.32; }
     if (game.instrument.boilProgress >= 100) {
       game.instrument.boiling = false;
       game.instrument.calibrated = true;
