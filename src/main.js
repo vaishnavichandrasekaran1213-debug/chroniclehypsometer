@@ -18,6 +18,16 @@ const game = {
       { name: "Bell Tower", altitude: 410, points: [0.16, 0.38, 0.68], color: "#7a4b26" },
     ],
   },
+  conveyors: {
+    selectedLane: 0,
+    transfers: 0,
+    cargoReady: false,
+    lastTransfer: "No measurement in transit",
+    lanes: [
+      { direction: 1, speed: 0.16, offset: 0, active: true },
+      { direction: -1, speed: 0.11, offset: 0.5, active: true },
+    ],
+  },
 };
 
 function resizeCanvas() {
@@ -247,6 +257,44 @@ function drawVerticalShafts() {
   context.restore();
 }
 
+function drawConveyors() {
+  const { width, height, conveyors } = game;
+  const laneX = width * 0.39;
+  const laneWidth = width * 0.28;
+  const laneHeight = 12;
+  const firstY = height * 0.575;
+  context.save();
+  drawText("MEASUREMENT TRANSFER", laneX + laneWidth / 2, firstY - 15, "bold 10px Georgia, serif", "#63331d");
+  conveyors.lanes.forEach((lane, index) => {
+    const y = firstY + index * 25;
+    const selected = index === conveyors.selectedLane;
+    context.fillStyle = lane.active ? (selected ? "rgba(66, 107, 85, 0.35)" : "rgba(95, 48, 27, 0.2)") : "rgba(95, 48, 27, 0.08)";
+    context.strokeStyle = selected ? "#426b55" : "#63331d";
+    context.lineWidth = selected ? 3 : 2;
+    context.fillRect(laneX, y, laneWidth, laneHeight); context.strokeRect(laneX, y, laneWidth, laneHeight);
+    for (let marker = 0; marker < 6; marker += 1) {
+      const position = (lane.offset + marker / 6) % 1;
+      const markerX = lane.direction > 0 ? laneX + position * laneWidth : laneX + (1 - position) * laneWidth;
+      context.fillStyle = lane.active ? "#b77b32" : "#8a6c4a";
+      context.beginPath(); context.arc(markerX, y + laneHeight / 2, selected ? 3 : 2, 0, Math.PI * 2); context.fill();
+    }
+    const arrowX = lane.direction > 0 ? laneX + laneWidth - 9 : laneX + 9;
+    context.fillStyle = selected ? "#a72f24" : "#63331d";
+    context.beginPath(); context.moveTo(arrowX, y - 5); context.lineTo(arrowX + (lane.direction > 0 ? 8 : -8), y + laneHeight / 2); context.lineTo(arrowX, y + laneHeight + 5); context.fill();
+    drawText(`${index + 1} ${lane.direction > 0 ? "->" : "<-"}`, laneX + laneWidth + 27, y + 9, "10px Georgia, serif", selected ? "#a72f24" : "#6a3821");
+  });
+  if (conveyors.cargoReady) {
+    const lane = conveyors.lanes[conveyors.selectedLane];
+    const y = firstY + conveyors.selectedLane * 25 + laneHeight / 2;
+    const cargoX = lane.direction > 0 ? laneX + lane.offset * laneWidth : laneX + (1 - lane.offset) * laneWidth;
+    context.fillStyle = "#a72f24"; context.beginPath(); context.arc(cargoX, y, 6, 0, Math.PI * 2); context.fill();
+    drawText("sample", cargoX, y - 11, "9px Georgia, serif", "#a72f24");
+  }
+  drawText(conveyors.lastTransfer, laneX + laneWidth / 2, firstY + 58, "10px Georgia, serif", "#6a3821");
+  drawText("Click lane • Z switch • C reverse • X pause", laneX + laneWidth / 2, firstY + 72, "9px Georgia, serif", "#6a3821");
+  context.restore();
+}
+
 function drawHypsometer() {
   const { width, height, elapsed, instrument } = game;
   const centerX = width / 2;
@@ -256,6 +304,7 @@ function drawHypsometer() {
   const thermometerX = centerX + width * 0.105;
   drawRhythmIndicator();
   drawVerticalShafts();
+  drawConveyors();
   drawElevationGauge();
   context.save();
   context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
@@ -302,7 +351,7 @@ function drawScreen() {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
-    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; missed timing resets the streak.", width / 2, height * 0.6, "15px Georgia, serif"); }
+    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; delivered samples add a transfer reward.", width / 2, height * 0.65, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
@@ -370,6 +419,8 @@ function activateButton(button) {
           game.elevation.complete = true;
           game.elevation.feedback = "All vertical targets measured";
           game.instrument.lastMeasurement = "Elevation sequence complete";
+          game.conveyors.cargoReady = true;
+          game.conveyors.lastTransfer = "Measurement loaded on lane";
         } else {
           game.elevation.targetIndex += 1;
           game.elevation.feedback = `Target ${game.elevation.targetIndex} aligned - continue`;
@@ -435,11 +486,24 @@ function selectShaft(index) {
   game.instrument.lastMeasurement = `${shaft.name} route selected`;
 }
 
+function conveyorAt(x, y) {
+  if (game.screen !== "play") return null;
+  const laneX = game.width * 0.39;
+  const laneWidth = game.width * 0.28;
+  const firstY = game.height * 0.575;
+  if (x < laneX || x > laneX + laneWidth) return null;
+  for (let index = 0; index < game.conveyors.lanes.length; index += 1) {
+    const laneY = firstY + index * 25;
+    if (y >= laneY - 8 && y <= laneY + 20) return index;
+  }
+  return null;
+}
+
 function canvasPosition(event) { const bounds = canvas.getBoundingClientRect(); return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }; }
 
 canvas.addEventListener("pointermove", (event) => { const point = canvasPosition(event); game.hoverButton = getButtons().findIndex((button) => buttonAt(point.x, point.y) === button); });
 canvas.addEventListener("pointerleave", () => { game.hoverButton = -1; });
-canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
+canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); const conveyor = conveyorAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (conveyor !== null) { game.conveyors.selectedLane = conveyor; game.elevation.feedback = `Conveyor lane ${conveyor + 1} selected`; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
 canvas.addEventListener("keydown", (event) => {
   const buttons = getButtons();
   if (game.screen === "play" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); game.elevation.indicator = Math.max(0, Math.min(1, game.elevation.indicator + (event.key === "ArrowUp" ? -0.03 : 0.03))); game.elevation.feedback = "Marker adjusted - press Measure"; }
@@ -456,6 +520,9 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key.toLowerCase() === "r" && game.screen === "play") { selectShaft((game.environment.selectedShaft + 1) % game.environment.shafts.length); }
   else if (event.key.toLowerCase() === "l" && game.screen === "play") { const index = game.environment.selectedShaft; game.environment.lanterns[index] = !game.environment.lanterns[index]; }
   else if (event.key.toLowerCase() === "v" && game.screen === "play") { game.environment.draftActive = !game.environment.draftActive; }
+  else if (event.key.toLowerCase() === "z" && game.screen === "play") { game.conveyors.selectedLane = (game.conveyors.selectedLane + 1) % game.conveyors.lanes.length; }
+  else if (event.key.toLowerCase() === "c" && game.screen === "play") { game.conveyors.lanes[game.conveyors.selectedLane].direction *= -1; }
+  else if (event.key.toLowerCase() === "x" && game.screen === "play") { const lane = game.conveyors.lanes[game.conveyors.selectedLane]; lane.active = !lane.active; }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
@@ -465,6 +532,20 @@ function update(deltaTime) {
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
   game.elevation.feedbackTimer = Math.max(0, game.elevation.feedbackTimer - deltaTime);
+  game.conveyors.lanes.forEach((lane) => {
+    if (!lane.active) return;
+    const previousOffset = lane.offset;
+    lane.offset = (lane.offset + lane.direction * lane.speed * deltaTime) % 1;
+    if (lane.offset < 0) lane.offset += 1;
+    const wrapped = lane.direction > 0 ? lane.offset < previousOffset : lane.offset > previousOffset;
+    if (wrapped && game.conveyors.cargoReady) {
+      game.conveyors.cargoReady = false;
+      game.conveyors.transfers += 1;
+      game.rhythm.score += 50;
+      game.conveyors.lastTransfer = `Sample delivered (${game.conveyors.transfers})`;
+      game.elevation.feedback = "Measurement delivered through the conveyor";
+    }
+  });
   if (game.instrument.boiling) {
     game.instrument.boilProgress = Math.min(100, game.instrument.boilProgress + deltaTime * (4 + game.instrument.heat * 0.08));
     game.instrument.bubbles += deltaTime * 8;
