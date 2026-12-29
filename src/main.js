@@ -6,7 +6,7 @@ const game = {
   screen: "menu", selectedButton: 0, hoverButton: -1, level: 1,
   settings: { sound: true, candlelight: true },
   instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
-  rhythm: { phase: 0, score: 0, streak: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
+  rhythm: { phase: 0, score: 0, streak: 0, activations: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
   elevation: { targets: [0.22, 0.48, 0.74], targetIndex: 0, indicator: 0.12, completed: 0, complete: false, feedback: "Align the marker with Target 1", feedbackTimer: 0 },
   environment: {
     selectedShaft: 0,
@@ -23,6 +23,7 @@ const game = {
     transfers: 0,
     cargoReady: false,
     lastTransfer: "No measurement in transit",
+    reversalFlash: 0,
     lanes: [
       { direction: 1, speed: 0.16, offset: 0, active: true },
       { direction: -1, speed: 0.11, offset: 0.5, active: true },
@@ -183,7 +184,7 @@ function drawRhythmIndicator() {
   context.arc(barX + barWidth * rhythm.phase, barY + barHeight / 2, 7 + rhythm.flash * 3, 0, Math.PI * 2);
   context.fill();
   drawText("RHYTHM", barX - 34, barY + 10, "bold 10px Georgia, serif", "#63331d");
-  drawText(`Score ${rhythm.score}  |  Streak ${rhythm.streak}`, width / 2, barY - 9, "12px Georgia, serif", "#6a3821");
+  drawText(`Score ${rhythm.score}  |  Streak ${rhythm.streak}  |  Activations ${rhythm.activations % 3}/3`, width / 2, barY - 9, "12px Georgia, serif", "#6a3821");
   drawText(rhythm.feedback, width / 2, barY + 30, "12px Georgia, serif", rhythm.feedbackTimer > 0 ? (rhythm.streak > 0 ? "#8b4f20" : "#a72f24") : "#6a3821");
   context.restore();
 }
@@ -264,13 +265,21 @@ function drawConveyors() {
   const laneHeight = 12;
   const firstY = height * 0.575;
   context.save();
+  if (conveyors.reversalFlash > 0) {
+    const pulse = 0.12 + Math.min(1, conveyors.reversalFlash) * 0.12;
+    context.fillStyle = `rgba(167, 47, 36, ${pulse})`;
+    context.fillRect(width * 0.22, height * 0.125, width * 0.56, 28);
+    context.strokeStyle = "#a72f24"; context.lineWidth = 2;
+    context.strokeRect(width * 0.22, height * 0.125, width * 0.56, 28);
+    drawText("SPECIAL MECHANIC  •  CONVEYOR DIRECTIONS REVERSED", width / 2, height * 0.16, "bold 12px Georgia, serif", "#a72f24");
+  }
   drawText("MEASUREMENT TRANSFER", laneX + laneWidth / 2, firstY - 15, "bold 10px Georgia, serif", "#63331d");
   conveyors.lanes.forEach((lane, index) => {
     const y = firstY + index * 25;
     const selected = index === conveyors.selectedLane;
     context.fillStyle = lane.active ? (selected ? "rgba(66, 107, 85, 0.35)" : "rgba(95, 48, 27, 0.2)") : "rgba(95, 48, 27, 0.08)";
-    context.strokeStyle = selected ? "#426b55" : "#63331d";
-    context.lineWidth = selected ? 3 : 2;
+    context.strokeStyle = conveyors.reversalFlash > 0 ? "#a72f24" : (selected ? "#426b55" : "#63331d");
+    context.lineWidth = conveyors.reversalFlash > 0 ? 4 : (selected ? 3 : 2);
     context.fillRect(laneX, y, laneWidth, laneHeight); context.strokeRect(laneX, y, laneWidth, laneHeight);
     for (let marker = 0; marker < 6; marker += 1) {
       const position = (lane.offset + marker / 6) % 1;
@@ -290,7 +299,7 @@ function drawConveyors() {
     context.fillStyle = "#a72f24"; context.beginPath(); context.arc(cargoX, y, 6, 0, Math.PI * 2); context.fill();
     drawText("sample", cargoX, y - 11, "9px Georgia, serif", "#a72f24");
   }
-  drawText(conveyors.lastTransfer, laneX + laneWidth / 2, firstY + 58, "10px Georgia, serif", "#6a3821");
+  drawText(conveyors.lastTransfer, laneX + laneWidth / 2, firstY + 58, "10px Georgia, serif", conveyors.reversalFlash > 0 ? "#a72f24" : "#6a3821");
   drawText("Click lane • Z switch • C reverse • X pause", laneX + laneWidth / 2, firstY + 72, "9px Georgia, serif", "#6a3821");
   context.restore();
 }
@@ -351,7 +360,7 @@ function drawScreen() {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
-    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; delivered samples add a transfer reward.", width / 2, height * 0.65, "15px Georgia, serif"); }
+    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Every third accurate activation reverses both conveyor directions and grants a bonus.", width / 2, height * 0.65, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; delivered samples add a transfer reward.", width / 2, height * 0.7, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
@@ -386,10 +395,18 @@ function activateButton(button) {
     if (accuracy <= 0.1) {
       const perfect = accuracy <= 0.035;
       game.rhythm.streak += 1;
+      game.rhythm.activations += 1;
       game.rhythm.score += perfect ? 150 + game.rhythm.streak * 25 : 75 + game.rhythm.streak * 10;
       game.rhythm.feedback = perfect ? `Perfect strike! +${150 + game.rhythm.streak * 25}` : `Good strike! +${75 + game.rhythm.streak * 10}`;
       game.rhythm.feedbackTimer = 1.6;
       game.rhythm.flash = 1;
+      if (game.rhythm.activations % 3 === 0) {
+        game.conveyors.lanes.forEach((lane) => { lane.direction *= -1; });
+        game.conveyors.reversalFlash = 2.4;
+        game.conveyors.lastTransfer = "Special mechanic: directions reversed";
+        game.rhythm.feedback = "THIRD ACTIVATION - CONVEYORS REVERSED!";
+        game.rhythm.score += 200;
+      }
       if (game.instrument.heat >= 40) {
         if (game.instrument.boilProgress >= 100) game.instrument.boilProgress = 0;
         game.instrument.boiling = true;
@@ -531,6 +548,7 @@ function update(deltaTime) {
   game.rhythm.phase = (game.elapsed * 0.72) % 1;
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
+  game.conveyors.reversalFlash = Math.max(0, game.conveyors.reversalFlash - deltaTime);
   game.elevation.feedbackTimer = Math.max(0, game.elevation.feedbackTimer - deltaTime);
   game.conveyors.lanes.forEach((lane) => {
     if (!lane.active) return;
