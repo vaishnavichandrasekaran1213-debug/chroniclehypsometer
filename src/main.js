@@ -5,7 +5,7 @@ const game = {
   width: 1280, height: 720, elapsed: 0, lastFrameTime: 0, running: false,
   screen: "menu", selectedButton: 0, hoverButton: -1, level: 1,
   settings: { sound: true, candlelight: true },
-  instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken" },
+  instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
 };
 
 function resizeCanvas() {
@@ -98,11 +98,12 @@ function getButtons() {
   if (game.screen === "instructions") return [{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
   if (game.screen === "settings") return [{ label: `Sound: ${game.settings.sound ? "On" : "Off"}`, x: left, y: height * 0.47, width: buttonWidth, height: buttonHeight, action: "toggle-sound" }, { label: `Candlelight: ${game.settings.candlelight ? "On" : "Off"}`, x: left, y: height * 0.47 + buttonHeight + gap, width: buttonWidth, height: buttonHeight, action: "toggle-candlelight" }, { label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
   if (game.screen === "play") return [
-    { label: "Heat +", x: width * 0.13, y: height * 0.78, width: width * 0.12, height: buttonHeight, action: "heat-up" },
-    { label: "Heat -", x: width * 0.27, y: height * 0.78, width: width * 0.12, height: buttonHeight, action: "heat-down" },
-    { label: game.instrument.calibrated ? "Calibrated" : "Calibrate", x: width * 0.41, y: height * 0.78, width: width * 0.16, height: buttonHeight, action: "calibrate" },
-    { label: "Measure", x: width * 0.59, y: height * 0.78, width: width * 0.13, height: buttonHeight, action: "measure" },
-    { label: game.instrument.recorded ? "Recorded" : "Record", x: width * 0.74, y: height * 0.78, width: width * 0.12, height: buttonHeight, action: "record" },
+    { label: game.instrument.boiling ? "Cool" : "Boil", x: width * 0.06, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "toggle-boil" },
+    { label: "Heat +", x: width * 0.2, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "heat-up" },
+    { label: "Heat -", x: width * 0.34, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "heat-down" },
+    { label: game.instrument.calibrated ? "Calibrated" : "Calibrate", x: width * 0.48, y: height * 0.8, width: width * 0.15, height: buttonHeight, action: "calibrate" },
+    { label: "Measure", x: width * 0.65, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "measure" },
+    { label: game.instrument.recorded ? "Recorded" : "Record", x: width * 0.79, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "record" },
     { label: "Menu", x: width * 0.43, y: height * 0.9, width: width * 0.14, height: buttonHeight, action: "menu" },
   ];
   if (game.screen === "levels") return [1, 2, 3].map((level, index) => ({ label: `Level ${level}`, x: left + (index - 1) * (buttonWidth + gap), y: height * 0.5, width: buttonWidth, height: buttonHeight, action: `level-${level}` })).concat([{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }]);
@@ -129,27 +130,59 @@ function drawTube(x, top, width, height, mercuryHeight, label, selected) {
   context.restore();
 }
 
+function drawBubbles(x, top, width, height, intensity) {
+  context.save();
+  context.fillStyle = "rgba(255, 245, 188, 0.9)";
+  for (let index = 0; index < 7; index += 1) {
+    const phase = game.instrument.bubbles + index * 1.7;
+    const bubbleX = x + width * (0.25 + ((index * 0.19) % 0.5));
+    const bubbleY = top + height - ((phase * (10 + index * 2)) % (height * 0.72));
+    const radius = 1.2 + (index % 3) * 0.7;
+    context.beginPath(); context.arc(bubbleX, bubbleY, radius * intensity, 0, Math.PI * 2); context.fill();
+  }
+  context.restore();
+}
+
 function drawHypsometer() {
   const { width, height, elapsed, instrument } = game;
   const centerX = width / 2;
   const deviceTop = height * 0.3;
+  const tubeHeight = height * 0.34;
+  const barometerX = centerX - width * 0.14;
+  const thermometerX = centerX + width * 0.105;
   context.save();
   context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
   context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.22, 0, Math.PI * 2); context.fill(); context.stroke();
   context.strokeStyle = "#a72f24"; context.lineWidth = 5;
   context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.19, 0.3, Math.PI * 1.8); context.stroke();
-  drawTube(centerX - width * 0.14, deviceTop, width * 0.035, height * 0.34, height * (0.08 + instrument.pressure / 7600), "BAROMETER", instrument.selected === "barometer");
-  drawTube(centerX + width * 0.105, deviceTop, width * 0.035, height * 0.34, height * (0.06 + instrument.heat / 2300), "THERMOMETER", instrument.selected === "thermometer");
+  drawTube(barometerX, deviceTop, width * 0.035, tubeHeight, height * (0.08 + instrument.pressure / 7600), "BAROMETER", instrument.selected === "barometer");
+  drawTube(thermometerX, deviceTop, width * 0.035, tubeHeight, height * (0.06 + instrument.heat / 2300), "THERMOMETER", instrument.selected === "thermometer");
+  if (instrument.boiling) {
+    drawBubbles(barometerX, deviceTop, width * 0.035, tubeHeight, 1);
+    drawBubbles(thermometerX, deviceTop, width * 0.035, tubeHeight, 1.2);
+    context.save(); context.strokeStyle = "rgba(199, 67, 35, 0.75)"; context.lineWidth = 3;
+    context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.22 + 8 + Math.sin(elapsed * 8) * 2, 0, Math.PI * 2); context.stroke(); context.restore();
+  }
   context.strokeStyle = "#4c281b"; context.lineWidth = 4;
   context.beginPath(); context.moveTo(centerX - width * 0.115, deviceTop + height * 0.34); context.lineTo(centerX - width * 0.115, height * 0.69); context.quadraticCurveTo(centerX, height * 0.77, centerX + width * 0.12, height * 0.69); context.lineTo(centerX + width * 0.12, deviceTop + height * 0.34); context.stroke();
-  const flame = 1 + Math.sin(elapsed * 11) * 0.15;
+  const flame = (instrument.boiling ? 1.35 : 1) + Math.sin(elapsed * 11) * 0.15;
   context.fillStyle = instrument.selected === "heater" ? "#a72f24" : "#c64a26"; context.beginPath(); context.ellipse(centerX, height * 0.71, width * 0.055 * flame, height * 0.035 * flame, 0, 0, Math.PI * 2); context.fill();
   context.fillStyle = "#f3bd4d"; context.beginPath(); context.ellipse(centerX, height * 0.7, width * 0.025 * flame, height * 0.022 * flame, 0, 0, Math.PI * 2); context.fill();
+  if (instrument.boiling) {
+    context.strokeStyle = "rgba(255, 244, 177, 0.85)"; context.lineWidth = 2;
+    for (let steam = 0; steam < 3; steam += 1) {
+      const steamX = centerX + (steam - 1) * width * 0.025;
+      context.beginPath(); context.moveTo(steamX, height * 0.67); context.bezierCurveTo(steamX - 8, height * 0.62, steamX + 8, height * 0.59, steamX, height * 0.54); context.stroke();
+    }
+  }
   context.restore();
   drawText(`Altitude: ${instrument.calibrated ? Math.round((instrument.pressure - 720) * 11) : "--"} m`, centerX, height * 0.39, "bold 18px Georgia, serif", "#512719");
   drawText(`Pressure ${instrument.pressure} hPa  |  Heat ${instrument.heat}%`, centerX, height * 0.66, "15px Georgia, serif", "#6a3821");
   drawText(`Selected: ${instrument.selected}  |  ${instrument.lastMeasurement}`, centerX, height * 0.72, "14px Georgia, serif", instrument.recorded ? "#a72f24" : "#6a3821");
-  drawText("Click a tube or the flame to select it. Keys 1, 2, 3 also select components.", centerX, height * 0.75, "12px Georgia, serif", "#6a3821");
+  context.fillStyle = "rgba(94, 48, 28, 0.2)"; context.fillRect(width * 0.3, height * 0.755, width * 0.4, 7);
+  context.fillStyle = instrument.boilProgress >= 100 ? "#a72f24" : "#c66b2a"; context.fillRect(width * 0.3, height * 0.755, width * 0.4 * instrument.boilProgress / 100, 7);
+  drawText(`Boiling progress: ${Math.round(instrument.boilProgress)}%${instrument.boiling ? "  ACTIVE" : instrument.boilProgress >= 100 ? "  COMPLETE" : ""}`, centerX, height * 0.755, "12px Georgia, serif", instrument.boiling ? "#a72f24" : "#6a3821");
+  drawText("Click a tube or the flame to select it. Keys 1, 2, 3 also select components.", centerX, height * 0.84, "12px Georgia, serif", "#6a3821");
 }
 
 function drawScreen() {
@@ -178,16 +211,30 @@ function activateButton(button) {
   else if (action === "menu") game.screen = "menu";
   else if (action === "toggle-sound") game.settings.sound = !game.settings.sound;
   else if (action === "toggle-candlelight") game.settings.candlelight = !game.settings.candlelight;
+  else if (action === "toggle-boil") {
+    if (game.instrument.boiling) {
+      game.instrument.boiling = false;
+      game.instrument.lastMeasurement = "Boil paused";
+    } else if (game.instrument.heat < 40) {
+      game.instrument.lastMeasurement = "Increase heat before boiling";
+    } else {
+      if (game.instrument.boilProgress >= 100) game.instrument.boilProgress = 0;
+      game.instrument.boiling = true;
+      game.instrument.selected = "heater";
+      game.instrument.lastMeasurement = "Boiling active - tubes responding";
+    }
+  }
   else if (action === "heat-up") { game.instrument.heat = Math.min(100, game.instrument.heat + 5); game.instrument.lastMeasurement = `Heat adjusted to ${game.instrument.heat}%`; }
   else if (action === "heat-down") { game.instrument.heat = Math.max(0, game.instrument.heat - 5); game.instrument.lastMeasurement = `Heat adjusted to ${game.instrument.heat}%`; }
   else if (action === "calibrate") { game.instrument.calibrated = true; game.instrument.pressure = Math.round(700 + game.instrument.heat * 1.1); game.instrument.lastMeasurement = "Tubes calibrated"; }
   else if (action === "measure") {
-    if (!game.instrument.calibrated) game.instrument.lastMeasurement = "Calibrate before measuring";
+    if (game.instrument.boilProgress < 100) game.instrument.lastMeasurement = "Complete a boil cycle first";
+    else if (!game.instrument.calibrated) game.instrument.lastMeasurement = "Calibrate before measuring";
     else if (game.instrument.selected === "thermometer") game.instrument.lastMeasurement = `Temperature ${game.instrument.heat} C`;
     else if (game.instrument.selected === "heater") game.instrument.lastMeasurement = `Seal heat ${game.instrument.heat}%`;
     else game.instrument.lastMeasurement = `Barometric reading ${game.instrument.pressure} hPa`;
   }
-  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Calibrate before recording"; }
+  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; }
   else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; }
   game.selectedButton = 0; game.hoverButton = -1;
 }
@@ -216,11 +263,24 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key === "1") { game.instrument.selected = "barometer"; }
   else if (event.key === "2") { game.instrument.selected = "thermometer"; }
   else if (event.key === "3") { game.instrument.selected = "heater"; }
+  else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: "toggle-boil" }); }
   else if (event.key.toLowerCase() === "m" && game.screen === "play") { activateButton({ action: "measure" }); }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
-function update(deltaTime) { game.elapsed += deltaTime; }
+function update(deltaTime) {
+  game.elapsed += deltaTime;
+  if (game.instrument.boiling) {
+    game.instrument.boilProgress = Math.min(100, game.instrument.boilProgress + deltaTime * (4 + game.instrument.heat * 0.08));
+    game.instrument.bubbles += deltaTime * 8;
+    if (game.instrument.boilProgress >= 100) {
+      game.instrument.boiling = false;
+      game.instrument.calibrated = true;
+      game.instrument.pressure = Math.round(700 + game.instrument.heat * 1.1);
+      game.instrument.lastMeasurement = "Boil complete - tubes stabilized";
+    }
+  }
+}
 
 function gameLoop(timestamp) {
   if (!game.running) return;
