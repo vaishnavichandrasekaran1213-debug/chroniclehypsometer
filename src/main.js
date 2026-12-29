@@ -8,6 +8,16 @@ const game = {
   instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
   rhythm: { phase: 0, score: 0, streak: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
   elevation: { targets: [0.22, 0.48, 0.74], targetIndex: 0, indicator: 0.12, completed: 0, complete: false, feedback: "Align the marker with Target 1", feedbackTimer: 0 },
+  environment: {
+    selectedShaft: 0,
+    draftActive: false,
+    lanterns: [true, false, false],
+    shafts: [
+      { name: "North Shaft", altitude: 120, points: [0.2, 0.45, 0.7], color: "#a72f24" },
+      { name: "Archive Shaft", altitude: 260, points: [0.3, 0.58, 0.82], color: "#426b55" },
+      { name: "Bell Tower", altitude: 410, points: [0.16, 0.38, 0.68], color: "#7a4b26" },
+    ],
+  },
 };
 
 function resizeCanvas() {
@@ -194,6 +204,49 @@ function drawElevationGauge() {
   context.restore();
 }
 
+function shaftGeometry(index) {
+  const shaftTop = game.height * 0.32;
+  const shaftHeight = game.height * 0.31;
+  return { x: game.width * (0.16 + index * 0.07), top: shaftTop, height: shaftHeight, width: game.width * 0.028 };
+}
+
+function drawVerticalShafts() {
+  const { environment, width, height, elapsed } = game;
+  context.save();
+  context.fillStyle = "rgba(95, 48, 27, 0.08)";
+  context.fillRect(width * 0.1, height * 0.27, width * 0.28, height * 0.42);
+  drawText("VERTICAL SHAFTS", width * 0.24, height * 0.285, "bold 12px Georgia, serif", "#63331d");
+  environment.shafts.forEach((shaft, index) => {
+    const geometry = shaftGeometry(index);
+    const selected = index === environment.selectedShaft;
+    context.strokeStyle = selected ? shaft.color : "#63331d";
+    context.fillStyle = selected ? "rgba(255, 238, 167, 0.55)" : "rgba(255, 243, 188, 0.3)";
+    context.lineWidth = selected ? 4 : 2;
+    context.beginPath(); context.roundRect(geometry.x, geometry.top, geometry.width, geometry.height, geometry.width / 2); context.fill(); context.stroke();
+    shaft.points.forEach((point, pointIndex) => {
+      const pointY = geometry.top + geometry.height * point;
+      context.fillStyle = selected && pointIndex === 0 ? "#c64a26" : "#b77b32";
+      context.beginPath(); context.arc(geometry.x + geometry.width / 2, pointY, selected ? 5 : 3, 0, Math.PI * 2); context.fill();
+    });
+    const lanternOn = environment.lanterns[index];
+    context.fillStyle = lanternOn ? "#f3bd4d" : "#63331d";
+    context.beginPath(); context.arc(geometry.x + geometry.width / 2, geometry.top - 12, lanternOn ? 6 + Math.sin(elapsed * 8 + index) : 4, 0, Math.PI * 2); context.fill();
+    drawText(shaft.name, geometry.x + geometry.width / 2, geometry.top + geometry.height + 18, "10px Georgia, serif", selected ? shaft.color : "#6a3821");
+    drawText(`${shaft.altitude}m`, geometry.x + geometry.width / 2, geometry.top + geometry.height + 31, "10px Georgia, serif", "#6a3821");
+  });
+  if (environment.draftActive) {
+    context.strokeStyle = "rgba(66, 107, 85, 0.75)"; context.lineWidth = 2;
+    for (let line = 0; line < 3; line += 1) {
+      const y = height * (0.38 + line * 0.08);
+      context.beginPath(); context.moveTo(width * 0.11, y); context.bezierCurveTo(width * 0.17, y - 8, width * 0.25, y + 8, width * 0.34, y); context.stroke();
+    }
+    drawText("DRAFT ACTIVE", width * 0.24, height * 0.67, "10px Georgia, serif", "#426b55");
+  }
+  drawText(`Selected: ${environment.shafts[environment.selectedShaft].name}`, width * 0.24, height * 0.705, "11px Georgia, serif", "#63331d");
+  drawText("Click shafts • Q/R route • L lantern • V draft", width * 0.24, height * 0.73, "10px Georgia, serif", "#6a3821");
+  context.restore();
+}
+
 function drawHypsometer() {
   const { width, height, elapsed, instrument } = game;
   const centerX = width / 2;
@@ -202,6 +255,7 @@ function drawHypsometer() {
   const barometerX = centerX - width * 0.14;
   const thermometerX = centerX + width * 0.105;
   drawRhythmIndicator();
+  drawVerticalShafts();
   drawElevationGauge();
   context.save();
   context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
@@ -357,11 +411,35 @@ function elevationGaugeAt(x, y) {
   return null;
 }
 
+function environmentAt(x, y) {
+  if (game.screen !== "play") return null;
+  for (let index = 0; index < game.environment.shafts.length; index += 1) {
+    const geometry = shaftGeometry(index);
+    if (x >= geometry.x - 12 && x <= geometry.x + geometry.width + 12 && y >= geometry.top - 28 && y <= geometry.top + geometry.height + 36) {
+      return { type: y < geometry.top ? "lantern" : "shaft", index };
+    }
+  }
+  if (x >= game.width * 0.1 && x <= game.width * 0.38 && y >= game.height * 0.34 && y <= game.height * 0.68) return { type: "draft" };
+  return null;
+}
+
+function selectShaft(index) {
+  const shaft = game.environment.shafts[index];
+  game.environment.selectedShaft = index;
+  game.elevation.targets = [...shaft.points];
+  game.elevation.targetIndex = 0;
+  game.elevation.indicator = shaft.points[0] - 0.12;
+  game.elevation.completed = 0;
+  game.elevation.complete = false;
+  game.elevation.feedback = `${shaft.name} selected - align Target 1`;
+  game.instrument.lastMeasurement = `${shaft.name} route selected`;
+}
+
 function canvasPosition(event) { const bounds = canvas.getBoundingClientRect(); return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }; }
 
 canvas.addEventListener("pointermove", (event) => { const point = canvasPosition(event); game.hoverButton = getButtons().findIndex((button) => buttonAt(point.x, point.y) === button); });
 canvas.addEventListener("pointerleave", () => { game.hoverButton = -1; });
-canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
+canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
 canvas.addEventListener("keydown", (event) => {
   const buttons = getButtons();
   if (game.screen === "play" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); game.elevation.indicator = Math.max(0, Math.min(1, game.elevation.indicator + (event.key === "ArrowUp" ? -0.03 : 0.03))); game.elevation.feedback = "Marker adjusted - press Measure"; }
@@ -374,6 +452,10 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: game.instrument.boiling ? "toggle-boil" : "rhythm-strike" }); }
   else if (event.key.toLowerCase() === "m" && game.screen === "play") { activateButton({ action: "measure" }); }
   else if (event.key.toLowerCase() === "e" && game.screen === "play") { activateButton({ action: "measure" }); }
+  else if (event.key.toLowerCase() === "q" && game.screen === "play") { selectShaft((game.environment.selectedShaft + game.environment.shafts.length - 1) % game.environment.shafts.length); }
+  else if (event.key.toLowerCase() === "r" && game.screen === "play") { selectShaft((game.environment.selectedShaft + 1) % game.environment.shafts.length); }
+  else if (event.key.toLowerCase() === "l" && game.screen === "play") { const index = game.environment.selectedShaft; game.environment.lanterns[index] = !game.environment.lanterns[index]; }
+  else if (event.key.toLowerCase() === "v" && game.screen === "play") { game.environment.draftActive = !game.environment.draftActive; }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
