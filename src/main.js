@@ -5,6 +5,7 @@ const game = {
   width: 1280, height: 720, elapsed: 0, lastFrameTime: 0, running: false,
   screen: "menu", selectedButton: 0, hoverButton: -1, level: 1,
   settings: { sound: true, candlelight: true },
+  instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false },
 };
 
 function resizeCanvas() {
@@ -96,6 +97,13 @@ function getButtons() {
   if (game.screen === "menu") return ["Play", "Instructions", "Settings", "Level Selection"].map((label, index) => ({ label, x: left, y: top + index * (buttonHeight + gap), width: buttonWidth, height: buttonHeight, action: label.toLowerCase().replace(" ", "-") }));
   if (game.screen === "instructions") return [{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
   if (game.screen === "settings") return [{ label: `Sound: ${game.settings.sound ? "On" : "Off"}`, x: left, y: height * 0.47, width: buttonWidth, height: buttonHeight, action: "toggle-sound" }, { label: `Candlelight: ${game.settings.candlelight ? "On" : "Off"}`, x: left, y: height * 0.47 + buttonHeight + gap, width: buttonWidth, height: buttonHeight, action: "toggle-candlelight" }, { label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
+  if (game.screen === "play") return [
+    { label: "Heat +", x: width * 0.22, y: height * 0.78, width: width * 0.13, height: buttonHeight, action: "heat-up" },
+    { label: "Heat -", x: width * 0.37, y: height * 0.78, width: width * 0.13, height: buttonHeight, action: "heat-down" },
+    { label: game.instrument.calibrated ? "Calibrated" : "Calibrate", x: width * 0.52, y: height * 0.78, width: width * 0.16, height: buttonHeight, action: "calibrate" },
+    { label: game.instrument.recorded ? "Recorded" : "Record", x: width * 0.7, y: height * 0.78, width: width * 0.12, height: buttonHeight, action: "record" },
+    { label: "Menu", x: width * 0.43, y: height * 0.9, width: width * 0.14, height: buttonHeight, action: "menu" },
+  ];
   if (game.screen === "levels") return [1, 2, 3].map((level, index) => ({ label: `Level ${level}`, x: left + (index - 1) * (buttonWidth + gap), y: height * 0.5, width: buttonWidth, height: buttonHeight, action: `level-${level}` })).concat([{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }]);
   return [{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
 }
@@ -105,6 +113,41 @@ function drawButton(button, index) {
   context.save(); context.fillStyle = active ? "#a72f24" : "#7a4425"; context.strokeStyle = active ? "#4c281b" : "#b77b32"; context.lineWidth = active ? 3 : 2;
   context.fillRect(button.x, button.y, button.width, button.height); context.strokeRect(button.x, button.y, button.width, button.height);
   drawText(button.label, button.x + button.width / 2, button.y + button.height * 0.64, `bold ${Math.max(14, button.height * 0.38)}px Georgia, serif`, "#fff0b0"); context.restore();
+}
+
+function drawTube(x, top, width, height, mercuryHeight, label) {
+  context.save();
+  context.strokeStyle = "#63331d"; context.fillStyle = "rgba(255, 243, 188, 0.35)"; context.lineWidth = 3;
+  context.beginPath(); context.roundRect(x, top, width, height, width / 2); context.fill(); context.stroke();
+  const level = top + height - mercuryHeight;
+  context.fillStyle = "rgba(153, 45, 34, 0.82)";
+  context.beginPath(); context.roundRect(x + 5, level, width - 10, top + height - level - 5, (width - 10) / 2); context.fill();
+  context.strokeStyle = "#8c3425"; context.lineWidth = 1;
+  for (let tick = 0; tick <= 5; tick += 1) { const y = top + height - tick * height / 5; context.beginPath(); context.moveTo(x + width + 5, y); context.lineTo(x + width + 17, y); context.stroke(); }
+  drawText(label, x + width / 2, top - 12, "bold 14px Georgia, serif", "#63331d");
+  context.restore();
+}
+
+function drawHypsometer() {
+  const { width, height, elapsed, instrument } = game;
+  const centerX = width / 2;
+  const deviceTop = height * 0.3;
+  context.save();
+  context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
+  context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.22, 0, Math.PI * 2); context.fill(); context.stroke();
+  context.strokeStyle = "#a72f24"; context.lineWidth = 5;
+  context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.19, 0.3, Math.PI * 1.8); context.stroke();
+  drawTube(centerX - width * 0.14, deviceTop, width * 0.035, height * 0.34, height * (0.08 + instrument.pressure / 7600), "BAROMETER");
+  drawTube(centerX + width * 0.105, deviceTop, width * 0.035, height * 0.34, height * (0.06 + instrument.heat / 2300), "THERMOMETER");
+  context.strokeStyle = "#4c281b"; context.lineWidth = 4;
+  context.beginPath(); context.moveTo(centerX - width * 0.115, deviceTop + height * 0.34); context.lineTo(centerX - width * 0.115, height * 0.69); context.quadraticCurveTo(centerX, height * 0.77, centerX + width * 0.12, height * 0.69); context.lineTo(centerX + width * 0.12, deviceTop + height * 0.34); context.stroke();
+  const flame = 1 + Math.sin(elapsed * 11) * 0.15;
+  context.fillStyle = "#c64a26"; context.beginPath(); context.ellipse(centerX, height * 0.71, width * 0.055 * flame, height * 0.035 * flame, 0, 0, Math.PI * 2); context.fill();
+  context.fillStyle = "#f3bd4d"; context.beginPath(); context.ellipse(centerX, height * 0.7, width * 0.025 * flame, height * 0.022 * flame, 0, 0, Math.PI * 2); context.fill();
+  context.restore();
+  drawText(`Altitude: ${instrument.calibrated ? Math.round((instrument.pressure - 720) * 11) : "--"} m`, centerX, height * 0.39, "bold 18px Georgia, serif", "#512719");
+  drawText(`Pressure ${instrument.pressure} hPa  |  Heat ${instrument.heat}%`, centerX, height * 0.66, "15px Georgia, serif", "#6a3821");
+  drawText(instrument.recorded ? "Measurement sealed in the chronicle." : "Warm the seal, calibrate the tubes, then record.", centerX, height * 0.72, "14px Georgia, serif", instrument.recorded ? "#a72f24" : "#6a3821");
 }
 
 function drawScreen() {
@@ -118,7 +161,7 @@ function drawScreen() {
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
     if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Use the level selection to begin a new expedition.", width / 2, height * 0.45, "17px Georgia, serif"); }
-    if (game.screen === "play") { drawText(`The expedition begins at Level ${game.level}.`, width / 2, height * 0.43, "19px Georgia, serif"); drawText("Gameplay canvas ready for the next phase.", width / 2, height * 0.49, "16px Georgia, serif", "#6a3821"); }
+    if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
 }
@@ -133,6 +176,10 @@ function activateButton(button) {
   else if (action === "menu") game.screen = "menu";
   else if (action === "toggle-sound") game.settings.sound = !game.settings.sound;
   else if (action === "toggle-candlelight") game.settings.candlelight = !game.settings.candlelight;
+  else if (action === "heat-up") game.instrument.heat = Math.min(100, game.instrument.heat + 5);
+  else if (action === "heat-down") game.instrument.heat = Math.max(0, game.instrument.heat - 5);
+  else if (action === "calibrate") { game.instrument.calibrated = true; game.instrument.pressure = Math.round(700 + game.instrument.heat * 1.1); }
+  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated; }
   else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; }
   game.selectedButton = 0; game.hoverButton = -1;
 }
