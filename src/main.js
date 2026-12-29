@@ -30,6 +30,7 @@ const game = {
     ],
   },
   ink: { progress: 0, pulse: 0, warningTimer: 0 },
+  tutorial: { component: false, rhythm: false, boil: false, elevation: false, complete: false },
 };
 
 function resizeCanvas() {
@@ -136,6 +137,28 @@ function drawMarginaliaInk() {
   context.restore();
   const warning = intensity > 0.8 ? "INK CRITICAL" : intensity > 0.5 ? "INK SPREADING" : "MARGINALIA INK";
   drawText(`${warning}  ${Math.round(ink.progress)}%`, width * 0.14, height * 0.16, "bold 11px Georgia, serif", intensity > 0.8 ? "#a72f24" : "#63331d");
+}
+
+function drawTutorialRoom() {
+  const { width, height, tutorial } = game;
+  context.save();
+  context.strokeStyle = "rgba(99, 51, 29, 0.25)"; context.lineWidth = 2;
+  context.beginPath(); context.moveTo(width * 0.1, height * 0.76); context.lineTo(width * 0.9, height * 0.76); context.stroke();
+  context.beginPath(); context.moveTo(width * 0.1, height * 0.76); context.lineTo(width * 0.2, height * 0.84); context.lineTo(width * 0.8, height * 0.84); context.lineTo(width * 0.9, height * 0.76); context.stroke();
+  drawText("TUTORIAL ROOM  •  THE SCRIBE'S FIRST MEASUREMENT", width / 2, height * 0.19, "bold 12px Georgia, serif", "#63331d");
+  const checklist = [
+    ["1  Select an instrument", tutorial.component],
+    ["2  Strike the rhythm", tutorial.rhythm],
+    ["3  Boil the tubes", tutorial.boil],
+    ["4  Measure all elevations", tutorial.elevation],
+  ];
+  const panelX = width * 0.73; const panelY = height * 0.73; const panelWidth = width * 0.2;
+  context.fillStyle = "rgba(247, 224, 158, 0.88)"; context.strokeStyle = "#63331d"; context.lineWidth = 1;
+  context.fillRect(panelX, panelY, panelWidth, height * 0.11); context.strokeRect(panelX, panelY, panelWidth, height * 0.11);
+  drawText("LESSON", panelX + panelWidth / 2, panelY + 13, "bold 10px Georgia, serif", "#a72f24");
+  checklist.forEach(([label, complete], index) => drawText(`${complete ? "✓" : "○"} ${label}`, panelX + panelWidth / 2, panelY + 28 + index * 12, "10px Georgia, serif", complete ? "#426b55" : "#63331d"));
+  if (tutorial.complete) drawText("Tutorial complete - Level 1 mastered", width / 2, height * 0.86, "bold 13px Georgia, serif", "#426b55");
+  context.restore();
 }
 
 function drawPanel(x, y, width, height) {
@@ -381,13 +404,14 @@ function drawHypsometer() {
 
 function drawScreen() {
   const { width, height } = game; drawBaseScene();
+  if (game.screen === "play" && game.level === 1) drawTutorialRoom();
   if (game.screen === "menu") {
     drawPanel(width * 0.27, height * 0.1, width * 0.46, height * 0.82);
     drawText("Chronicle Hypsometer", width / 2, height * 0.24, `bold ${Math.max(28, width * 0.038)}px Georgia, serif`);
     drawText("An illuminated chronicle of measured heights", width / 2, height * 0.3, "16px Georgia, serif", "#6a3821");
   } else {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
-    const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
+    const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: game.level === 1 ? "Level 1  •  Tutorial Room" : `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
     if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.36, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.42, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.48, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.54, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Every third accurate activation reverses both conveyor directions and grants a bonus.", width / 2, height * 0.66, "15px Georgia, serif"); drawText("Fading marginalia ink spreads over time, narrowing timing and alignment zones.", width / 2, height * 0.72, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
@@ -399,7 +423,7 @@ function drawScreen() {
 function activateButton(button) {
   if (!button) return;
   const action = button.action;
-  if (action === "play") game.screen = "play";
+  if (action === "play") { game.screen = "play"; if (game.level === 1) resetTutorial(); }
   else if (action === "instructions") game.screen = "instructions";
   else if (action === "settings") game.screen = "settings";
   else if (action === "level-selection") game.screen = "levels";
@@ -427,6 +451,7 @@ function activateButton(button) {
       const perfect = accuracy <= Math.max(0.018, 0.035 - game.ink.progress * 0.00015);
       game.rhythm.streak += 1;
       game.rhythm.activations += 1;
+      markTutorial("rhythm");
       game.rhythm.score += perfect ? 150 + game.rhythm.streak * 25 : 75 + game.rhythm.streak * 10;
       game.rhythm.feedback = perfect ? `Perfect strike! +${150 + game.rhythm.streak * 25}` : `Good strike! +${75 + game.rhythm.streak * 10}`;
       game.rhythm.feedbackTimer = 1.6;
@@ -467,6 +492,7 @@ function activateButton(button) {
         game.rhythm.score += 100;
         if (game.elevation.completed >= game.elevation.targets.length) {
           game.elevation.complete = true;
+          markTutorial("elevation");
           game.elevation.feedback = "All vertical targets measured";
           game.instrument.lastMeasurement = "Elevation sequence complete";
           game.conveyors.cargoReady = true;
@@ -489,8 +515,19 @@ function activateButton(button) {
     else game.instrument.lastMeasurement = `Barometric reading ${game.instrument.pressure} hPa`;
   }
   else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; }
-  else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; }
+  else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; if (game.level === 1) resetTutorial(); }
   game.selectedButton = 0; game.hoverButton = -1;
+}
+
+function resetTutorial() {
+  game.tutorial = { component: false, rhythm: false, boil: false, elevation: false, complete: false };
+  game.ink.progress = 0;
+}
+
+function markTutorial(step) {
+  if (game.level !== 1) return;
+  game.tutorial[step] = true;
+  game.tutorial.complete = game.tutorial.component && game.tutorial.rhythm && game.tutorial.boil && game.tutorial.elevation;
 }
 
 function buttonAt(x, y) { return getButtons().find((button) => x >= button.x && x <= button.x + button.width && y >= button.y && y <= button.y + button.height); }
@@ -554,16 +591,16 @@ function canvasPosition(event) { const bounds = canvas.getBoundingClientRect(); 
 
 canvas.addEventListener("pointermove", (event) => { const point = canvasPosition(event); game.hoverButton = getButtons().findIndex((button) => buttonAt(point.x, point.y) === button); });
 canvas.addEventListener("pointerleave", () => { game.hoverButton = -1; });
-canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); const conveyor = conveyorAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (conveyor !== null) { game.conveyors.selectedLane = conveyor; game.elevation.feedback = `Conveyor lane ${conveyor + 1} selected`; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
+canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); const environment = environmentAt(point.x, point.y); const conveyor = conveyorAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else if (conveyor !== null) { game.conveyors.selectedLane = conveyor; game.elevation.feedback = `Conveyor lane ${conveyor + 1} selected`; } else if (environment?.type === "shaft") selectShaft(environment.index); else if (environment?.type === "lantern") { game.environment.lanterns[environment.index] = !game.environment.lanterns[environment.index]; game.elevation.feedback = game.environment.lanterns[environment.index] ? "Lantern lit - shaft visible" : "Lantern dimmed"; } else if (environment?.type === "draft") { game.environment.draftActive = !game.environment.draftActive; game.elevation.feedback = game.environment.draftActive ? "Draft revealed in the shafts" : "Draft settled"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; markTutorial("component"); } } });
 canvas.addEventListener("keydown", (event) => {
   const buttons = getButtons();
   if (game.screen === "play" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); game.elevation.indicator = Math.max(0, Math.min(1, game.elevation.indicator + (event.key === "ArrowUp" ? -0.03 : 0.03))); game.elevation.feedback = "Marker adjusted - press Measure"; }
   else if (event.key === "ArrowDown" || event.key === "ArrowRight") { event.preventDefault(); game.selectedButton = (game.selectedButton + 1) % buttons.length; }
   else if (event.key === "ArrowUp" || event.key === "ArrowLeft") { event.preventDefault(); game.selectedButton = (game.selectedButton - 1 + buttons.length) % buttons.length; }
   else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activateButton(buttons[game.selectedButton]); }
-  else if (event.key === "1") { game.instrument.selected = "barometer"; }
-  else if (event.key === "2") { game.instrument.selected = "thermometer"; }
-  else if (event.key === "3") { game.instrument.selected = "heater"; }
+  else if (event.key === "1") { game.instrument.selected = "barometer"; markTutorial("component"); }
+  else if (event.key === "2") { game.instrument.selected = "thermometer"; markTutorial("component"); }
+  else if (event.key === "3") { game.instrument.selected = "heater"; markTutorial("component"); }
   else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: game.instrument.boiling ? "toggle-boil" : "rhythm-strike" }); }
   else if (event.key.toLowerCase() === "m" && game.screen === "play") { activateButton({ action: "measure" }); }
   else if (event.key.toLowerCase() === "e" && game.screen === "play") { activateButton({ action: "measure" }); }
@@ -613,6 +650,7 @@ function update(deltaTime) {
     if (game.instrument.boilProgress >= 100) {
       game.instrument.boiling = false;
       game.instrument.calibrated = true;
+      markTutorial("boil");
       game.instrument.pressure = Math.round(700 + game.instrument.heat * 1.1);
       game.instrument.lastMeasurement = "Boil complete - tubes stabilized";
     }
