@@ -31,8 +31,10 @@ const game = {
   },
   ink: { progress: 0, pulse: 0, warningTimer: 0 },
   audio: { context: null, master: null, musicStarted: false, lastBoilSound: 0, lastInkSound: 0 },
+  paperCanvas: null,
   transition: { lastScreen: "menu", fade: 0 },
   tutorial: { component: false, rhythm: false, boil: false, elevation: false, measurement: false, conveyor: false, complete: false },
+  levelComplete: false,
 };
 
 function resizeCanvas() {
@@ -88,15 +90,21 @@ function playTransitionSound() { playTone(230, 0.18, "sine", 0.05); playTone(460
 
 function drawParchment() {
   const { width, height } = game;
-  const paper = context.createRadialGradient(width * 0.45, height * 0.35, 0, width * 0.5, height * 0.5, width * 0.8);
-  paper.addColorStop(0, "#f3d994"); paper.addColorStop(0.56, "#d6af64"); paper.addColorStop(1, "#8a5b32");
-  context.fillStyle = paper; context.fillRect(0, 0, width, height);
-  context.globalAlpha = 0.13;
-  for (let index = 0; index < 420; index += 1) {
-    const x = (index * 83) % width; const y = (index * 47) % height; const size = 1 + ((index * 13) % 4);
-    context.fillStyle = index % 3 === 0 ? "#5f3822" : "#fff1b6"; context.fillRect(x, y, size, size * 0.6);
+  if (!game.paperCanvas || game.paperCanvas.width !== width || game.paperCanvas.height !== height) {
+    game.paperCanvas = document.createElement("canvas");
+    game.paperCanvas.width = width; game.paperCanvas.height = height;
+    const paperContext = game.paperCanvas.getContext("2d");
+    const paper = paperContext.createRadialGradient(width * 0.45, height * 0.35, 0, width * 0.5, height * 0.5, width * 0.8);
+    paper.addColorStop(0, "#f3d994"); paper.addColorStop(0.56, "#d6af64"); paper.addColorStop(1, "#8a5b32");
+    paperContext.fillStyle = paper; paperContext.fillRect(0, 0, width, height);
+    paperContext.globalAlpha = 0.13;
+    for (let index = 0; index < 420; index += 1) {
+      const x = (index * 83) % width; const y = (index * 47) % height; const size = 1 + ((index * 13) % 4);
+      paperContext.fillStyle = index % 3 === 0 ? "#5f3822" : "#fff1b6"; paperContext.fillRect(x, y, size, size * 0.6);
+    }
+    paperContext.globalAlpha = 1;
   }
-  context.globalAlpha = 1;
+  context.drawImage(game.paperCanvas, 0, 0);
 }
 
 function drawLeaf(x, y, rotation) {
@@ -216,6 +224,7 @@ function drawTutorialRoom() {
 
 function configureLevel(level) {
   game.level = level;
+  game.levelComplete = false;
   game.instrument.heat = 54;
   game.instrument.pressure = 760;
   game.instrument.calibrated = false;
@@ -312,6 +321,20 @@ function drawTransitionOverlay() {
   context.save();
   context.fillStyle = `rgba(28, 12, 14, ${game.transition.fade * 0.28})`;
   context.fillRect(0, 0, game.width, game.height);
+  context.restore();
+}
+
+function drawCompletionBanner() {
+  if (!game.levelComplete) return;
+  const x = game.width * 0.25;
+  const y = game.height * 0.135;
+  const bannerWidth = game.width * 0.5;
+  context.save();
+  context.fillStyle = "rgba(66, 107, 85, 0.9)";
+  context.strokeStyle = "#f3d994";
+  context.lineWidth = 2;
+  context.fillRect(x, y, bannerWidth, 30); context.strokeRect(x, y, bannerWidth, 30);
+  drawText(`LEVEL ${game.level} COMPLETE  •  MEASUREMENT ARCHIVED`, game.width / 2, y + 20, "bold 12px Georgia, serif", "#fff0b0");
   context.restore();
 }
 
@@ -580,6 +603,7 @@ function drawScreen() {
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
   drawMarginaliaInk();
   drawGameHUD();
+  drawCompletionBanner();
   drawTransitionOverlay();
 }
 
@@ -689,7 +713,7 @@ function activateButton(button) {
     else if (game.instrument.selected === "heater") game.instrument.lastMeasurement = `Seal heat ${game.instrument.heat}%`;
     else game.instrument.lastMeasurement = `Barometric reading ${game.instrument.pressure} hPa`;
   }
-  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; if (game.instrument.recorded) markTutorial("measurement"); }
+  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; if (game.instrument.recorded) markTutorial("measurement"); checkLevelCompletion(); }
   else if (action.startsWith("level-")) { configureLevel(Number(action.split("-")[1])); game.screen = "play"; }
   game.selectedButton = 0; game.hoverButton = -1;
 }
@@ -703,6 +727,12 @@ function markTutorial(step) {
   if (game.level !== 1) return;
   game.tutorial[step] = true;
   game.tutorial.complete = game.tutorial.component && game.tutorial.rhythm && game.tutorial.boil && game.tutorial.elevation && game.tutorial.measurement && game.tutorial.conveyor;
+  checkLevelCompletion();
+}
+
+function checkLevelCompletion() {
+  if (game.level === 1) game.levelComplete = game.tutorial.complete;
+  if (game.level === 2) game.levelComplete = game.elevation.complete && game.instrument.recorded && game.conveyors.transfers > 0;
 }
 
 function buttonAt(x, y) { return getButtons().find((button) => x >= button.x && x <= button.x + button.width && y >= button.y && y <= button.y + button.height); }
@@ -831,6 +861,7 @@ function update(deltaTime) {
       game.conveyors.lastTransfer = `Sample delivered (${game.conveyors.transfers})`;
       game.elevation.feedback = "Measurement delivered through the conveyor";
       markTutorial("conveyor");
+      checkLevelCompletion();
       playTone(680, 0.1, "square", 0.045);
     }
   });
