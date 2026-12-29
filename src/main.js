@@ -7,6 +7,7 @@ const game = {
   settings: { sound: true, candlelight: true },
   instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
   rhythm: { phase: 0, score: 0, streak: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
+  elevation: { targets: [0.22, 0.48, 0.74], targetIndex: 0, indicator: 0.12, completed: 0, complete: false, feedback: "Align the marker with Target 1", feedbackTimer: 0 },
 };
 
 function resizeCanvas() {
@@ -167,6 +168,32 @@ function drawRhythmIndicator() {
   context.restore();
 }
 
+function drawElevationGauge() {
+  const { width, height, elevation } = game;
+  const x = width * 0.78;
+  const top = height * 0.34;
+  const gaugeHeight = height * 0.32;
+  const target = elevation.targets[elevation.targetIndex];
+  context.save();
+  context.strokeStyle = "#63331d"; context.lineWidth = 4;
+  context.beginPath(); context.moveTo(x, top); context.lineTo(x, top + gaugeHeight); context.stroke();
+  for (let index = 0; index < elevation.targets.length; index += 1) {
+    const targetY = top + gaugeHeight * elevation.targets[index];
+    const active = index === elevation.targetIndex && !elevation.complete;
+    context.strokeStyle = active ? "#a72f24" : "#8b6a42"; context.lineWidth = active ? 4 : 2;
+    context.beginPath(); context.moveTo(x - 25, targetY); context.lineTo(x + 25, targetY); context.stroke();
+    drawText(`T${index + 1}`, x + 42, targetY + 4, "bold 11px Georgia, serif", active ? "#a72f24" : "#6a3821");
+  }
+  const indicatorY = top + gaugeHeight * elevation.indicator;
+  context.fillStyle = elevation.complete ? "#8d6a2b" : "#c64a26";
+  context.beginPath(); context.moveTo(x - 34, indicatorY); context.lineTo(x - 8, indicatorY - 8); context.lineTo(x - 8, indicatorY + 8); context.closePath(); context.fill();
+  context.beginPath(); context.moveTo(x + 34, indicatorY); context.lineTo(x + 8, indicatorY - 8); context.lineTo(x + 8, indicatorY + 8); context.closePath(); context.fill();
+  drawText("ELEVATION", x, top - 18, "bold 14px Georgia, serif", "#63331d");
+  drawText(elevation.complete ? "SEQUENCE COMPLETE" : `ALIGN TARGET ${elevation.targetIndex + 1}`, x, top + gaugeHeight + 24, "bold 11px Georgia, serif", elevation.complete ? "#8d6a2b" : "#a72f24");
+  drawText(elevation.feedback, x, top + gaugeHeight + 42, "11px Georgia, serif", "#6a3821");
+  context.restore();
+}
+
 function drawHypsometer() {
   const { width, height, elapsed, instrument } = game;
   const centerX = width / 2;
@@ -175,6 +202,7 @@ function drawHypsometer() {
   const barometerX = centerX - width * 0.14;
   const thermometerX = centerX + width * 0.105;
   drawRhythmIndicator();
+  drawElevationGauge();
   context.save();
   context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
   context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.22, 0, Math.PI * 2); context.fill(); context.stroke();
@@ -220,7 +248,7 @@ function drawScreen() {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
-    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Accurate strikes build score and streak; missed timing resets the streak.", width / 2, height * 0.55, "15px Georgia, serif"); }
+    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; missed timing resets the streak.", width / 2, height * 0.6, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
@@ -278,7 +306,27 @@ function activateButton(button) {
   else if (action === "heat-down") { game.instrument.heat = Math.max(0, game.instrument.heat - 5); game.instrument.lastMeasurement = `Heat adjusted to ${game.instrument.heat}%`; }
   else if (action === "calibrate") { game.instrument.calibrated = true; game.instrument.pressure = Math.round(700 + game.instrument.heat * 1.1); game.instrument.lastMeasurement = "Tubes calibrated"; }
   else if (action === "measure") {
-    if (game.instrument.boilProgress < 100) game.instrument.lastMeasurement = "Complete a boil cycle first";
+    if (!game.elevation.complete) {
+      const target = game.elevation.targets[game.elevation.targetIndex];
+      const offset = Math.abs(game.elevation.indicator - target);
+      if (offset <= 0.065) {
+        game.elevation.completed += 1;
+        game.rhythm.score += 100;
+        if (game.elevation.completed >= game.elevation.targets.length) {
+          game.elevation.complete = true;
+          game.elevation.feedback = "All vertical targets measured";
+          game.instrument.lastMeasurement = "Elevation sequence complete";
+        } else {
+          game.elevation.targetIndex += 1;
+          game.elevation.feedback = `Target ${game.elevation.targetIndex} aligned - continue`;
+          game.instrument.lastMeasurement = `Elevation target ${game.elevation.completed} measured`;
+        }
+        game.elevation.feedbackTimer = 1.8;
+      } else {
+        game.elevation.feedback = offset <= 0.14 ? "Close alignment - adjust the marker" : "Incorrect elevation - try again";
+        game.elevation.feedbackTimer = 1.8;
+      }
+    } else if (game.instrument.boilProgress < 100) game.instrument.lastMeasurement = "Complete a boil cycle first";
     else if (!game.instrument.calibrated) game.instrument.lastMeasurement = "Calibrate before measuring";
     else if (game.instrument.selected === "thermometer") game.instrument.lastMeasurement = `Temperature ${game.instrument.heat} C`;
     else if (game.instrument.selected === "heater") game.instrument.lastMeasurement = `Seal heat ${game.instrument.heat}%`;
@@ -300,14 +348,24 @@ function componentAt(x, y) {
   return null;
 }
 
+function elevationGaugeAt(x, y) {
+  if (game.screen !== "play") return null;
+  const gaugeX = game.width * 0.78;
+  const top = game.height * 0.34;
+  const gaugeHeight = game.height * 0.32;
+  if (Math.abs(x - gaugeX) <= 45 && y >= top - 10 && y <= top + gaugeHeight + 10) return Math.max(0, Math.min(1, (y - top) / gaugeHeight));
+  return null;
+}
+
 function canvasPosition(event) { const bounds = canvas.getBoundingClientRect(); return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }; }
 
 canvas.addEventListener("pointermove", (event) => { const point = canvasPosition(event); game.hoverButton = getButtons().findIndex((button) => buttonAt(point.x, point.y) === button); });
 canvas.addEventListener("pointerleave", () => { game.hoverButton = -1; });
-canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); if (button) activateButton(button); else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
+canvas.addEventListener("click", (event) => { const point = canvasPosition(event); const button = buttonAt(point.x, point.y); const elevationPosition = elevationGaugeAt(point.x, point.y); if (button) activateButton(button); else if (elevationPosition !== null) { game.elevation.indicator = elevationPosition; game.elevation.feedback = "Marker positioned - press Measure"; } else { const component = componentAt(point.x, point.y); if (component) { game.instrument.selected = component; game.selectedButton = 0; } } });
 canvas.addEventListener("keydown", (event) => {
   const buttons = getButtons();
-  if (event.key === "ArrowDown" || event.key === "ArrowRight") { event.preventDefault(); game.selectedButton = (game.selectedButton + 1) % buttons.length; }
+  if (game.screen === "play" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); game.elevation.indicator = Math.max(0, Math.min(1, game.elevation.indicator + (event.key === "ArrowUp" ? -0.03 : 0.03))); game.elevation.feedback = "Marker adjusted - press Measure"; }
+  else if (event.key === "ArrowDown" || event.key === "ArrowRight") { event.preventDefault(); game.selectedButton = (game.selectedButton + 1) % buttons.length; }
   else if (event.key === "ArrowUp" || event.key === "ArrowLeft") { event.preventDefault(); game.selectedButton = (game.selectedButton - 1 + buttons.length) % buttons.length; }
   else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activateButton(buttons[game.selectedButton]); }
   else if (event.key === "1") { game.instrument.selected = "barometer"; }
@@ -315,6 +373,7 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key === "3") { game.instrument.selected = "heater"; }
   else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: game.instrument.boiling ? "toggle-boil" : "rhythm-strike" }); }
   else if (event.key.toLowerCase() === "m" && game.screen === "play") { activateButton({ action: "measure" }); }
+  else if (event.key.toLowerCase() === "e" && game.screen === "play") { activateButton({ action: "measure" }); }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
@@ -323,6 +382,7 @@ function update(deltaTime) {
   game.rhythm.phase = (game.elapsed * 0.72) % 1;
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
+  game.elevation.feedbackTimer = Math.max(0, game.elevation.feedbackTimer - deltaTime);
   if (game.instrument.boiling) {
     game.instrument.boilProgress = Math.min(100, game.instrument.boilProgress + deltaTime * (4 + game.instrument.heat * 0.08));
     game.instrument.bubbles += deltaTime * 8;
