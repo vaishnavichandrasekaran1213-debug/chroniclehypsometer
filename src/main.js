@@ -30,7 +30,7 @@ const game = {
     ],
   },
   ink: { progress: 0, pulse: 0, warningTimer: 0 },
-  tutorial: { component: false, rhythm: false, boil: false, elevation: false, complete: false },
+  tutorial: { component: false, rhythm: false, boil: false, elevation: false, measurement: false, conveyor: false, complete: false },
 };
 
 function resizeCanvas() {
@@ -147,17 +147,26 @@ function drawTutorialRoom() {
   context.beginPath(); context.moveTo(width * 0.1, height * 0.76); context.lineTo(width * 0.2, height * 0.84); context.lineTo(width * 0.8, height * 0.84); context.lineTo(width * 0.9, height * 0.76); context.stroke();
   drawText("TUTORIAL ROOM  •  THE SCRIBE'S FIRST MEASUREMENT", width / 2, height * 0.19, "bold 12px Georgia, serif", "#63331d");
   const checklist = [
-    ["1  Select an instrument", tutorial.component],
-    ["2  Strike the rhythm", tutorial.rhythm],
-    ["3  Boil the tubes", tutorial.boil],
-    ["4  Measure all elevations", tutorial.elevation],
+    ["Select an instrument", tutorial.component],
+    ["Strike the rhythm", tutorial.rhythm],
+    ["Boil the tubes", tutorial.boil],
+    ["Measure elevations", tutorial.elevation],
+    ["Record the reading", tutorial.measurement],
+    ["Deliver by conveyor", tutorial.conveyor],
   ];
-  const panelX = width * 0.73; const panelY = height * 0.73; const panelWidth = width * 0.2;
-  context.fillStyle = "rgba(247, 224, 158, 0.88)"; context.strokeStyle = "#63331d"; context.lineWidth = 1;
-  context.fillRect(panelX, panelY, panelWidth, height * 0.11); context.strokeRect(panelX, panelY, panelWidth, height * 0.11);
-  drawText("LESSON", panelX + panelWidth / 2, panelY + 13, "bold 10px Georgia, serif", "#a72f24");
-  checklist.forEach(([label, complete], index) => drawText(`${complete ? "✓" : "○"} ${label}`, panelX + panelWidth / 2, panelY + 28 + index * 12, "10px Georgia, serif", complete ? "#426b55" : "#63331d"));
-  if (tutorial.complete) drawText("Tutorial complete - Level 1 mastered", width / 2, height * 0.86, "bold 13px Georgia, serif", "#426b55");
+  const completed = checklist.filter(([, done]) => done).length;
+  const panelX = width * 0.72; const panelY = height * 0.68; const panelWidth = width * 0.22; const panelHeight = height * 0.19;
+  context.fillStyle = "rgba(247, 224, 158, 0.92)"; context.strokeStyle = "#63331d"; context.lineWidth = 1;
+  context.fillRect(panelX, panelY, panelWidth, panelHeight); context.strokeRect(panelX, panelY, panelWidth, panelHeight);
+  drawText("LEVEL 1 OBJECTIVES", panelX + panelWidth / 2, panelY + 13, "bold 10px Georgia, serif", "#a72f24");
+  checklist.forEach(([label, complete], index) => drawText(`${complete ? "✓" : "○"} ${label}`, panelX + panelWidth / 2, panelY + 28 + index * 11, "9px Georgia, serif", complete ? "#426b55" : "#63331d"));
+  context.fillStyle = "rgba(99, 51, 29, 0.2)"; context.fillRect(panelX + 12, panelY + panelHeight - 17, panelWidth - 24, 5);
+  context.fillStyle = "#426b55"; context.fillRect(panelX + 12, panelY + panelHeight - 17, (panelWidth - 24) * completed / checklist.length, 5);
+  drawText(`${completed}/${checklist.length} complete`, panelX + panelWidth / 2, panelY + panelHeight - 5, "9px Georgia, serif", "#63331d");
+  if (tutorial.complete) {
+    context.fillStyle = "rgba(66, 107, 85, 0.18)"; context.fillRect(width * 0.25, height * 0.12, width * 0.5, 34);
+    drawText("LEVEL 1 COMPLETE  •  THE FIRST MEASUREMENT IS SEALED", width / 2, height * 0.145, "bold 13px Georgia, serif", "#426b55");
+  }
   context.restore();
 }
 
@@ -514,20 +523,20 @@ function activateButton(button) {
     else if (game.instrument.selected === "heater") game.instrument.lastMeasurement = `Seal heat ${game.instrument.heat}%`;
     else game.instrument.lastMeasurement = `Barometric reading ${game.instrument.pressure} hPa`;
   }
-  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; }
+  else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; if (game.instrument.recorded) markTutorial("measurement"); }
   else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; if (game.level === 1) resetTutorial(); }
   game.selectedButton = 0; game.hoverButton = -1;
 }
 
 function resetTutorial() {
-  game.tutorial = { component: false, rhythm: false, boil: false, elevation: false, complete: false };
+  game.tutorial = { component: false, rhythm: false, boil: false, elevation: false, measurement: false, conveyor: false, complete: false };
   game.ink.progress = 0;
 }
 
 function markTutorial(step) {
   if (game.level !== 1) return;
   game.tutorial[step] = true;
-  game.tutorial.complete = game.tutorial.component && game.tutorial.rhythm && game.tutorial.boil && game.tutorial.elevation;
+  game.tutorial.complete = game.tutorial.component && game.tutorial.rhythm && game.tutorial.boil && game.tutorial.elevation && game.tutorial.measurement && game.tutorial.conveyor;
 }
 
 function buttonAt(x, y) { return getButtons().find((button) => x >= button.x && x <= button.x + button.width && y >= button.y && y <= button.y + button.height); }
@@ -642,6 +651,7 @@ function update(deltaTime) {
       game.rhythm.score += 50;
       game.conveyors.lastTransfer = `Sample delivered (${game.conveyors.transfers})`;
       game.elevation.feedback = "Measurement delivered through the conveyor";
+      markTutorial("conveyor");
     }
   });
   if (game.instrument.boiling) {
