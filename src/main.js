@@ -6,6 +6,7 @@ const game = {
   screen: "menu", selectedButton: 0, hoverButton: -1, level: 1,
   settings: { sound: true, candlelight: true },
   instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
+  rhythm: { phase: 0, score: 0, streak: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
 };
 
 function resizeCanvas() {
@@ -98,7 +99,7 @@ function getButtons() {
   if (game.screen === "instructions") return [{ label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
   if (game.screen === "settings") return [{ label: `Sound: ${game.settings.sound ? "On" : "Off"}`, x: left, y: height * 0.47, width: buttonWidth, height: buttonHeight, action: "toggle-sound" }, { label: `Candlelight: ${game.settings.candlelight ? "On" : "Off"}`, x: left, y: height * 0.47 + buttonHeight + gap, width: buttonWidth, height: buttonHeight, action: "toggle-candlelight" }, { label: "Back to Menu", x: left, y: height * 0.78, width: buttonWidth, height: buttonHeight, action: "menu" }];
   if (game.screen === "play") return [
-    { label: game.instrument.boiling ? "Cool" : "Boil", x: width * 0.06, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "toggle-boil" },
+    { label: game.instrument.boiling ? "Cool" : "Strike", x: width * 0.06, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: game.instrument.boiling ? "toggle-boil" : "rhythm-strike" },
     { label: "Heat +", x: width * 0.2, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "heat-up" },
     { label: "Heat -", x: width * 0.34, y: height * 0.8, width: width * 0.12, height: buttonHeight, action: "heat-down" },
     { label: game.instrument.calibrated ? "Calibrated" : "Calibrate", x: width * 0.48, y: height * 0.8, width: width * 0.15, height: buttonHeight, action: "calibrate" },
@@ -143,6 +144,29 @@ function drawBubbles(x, top, width, height, intensity) {
   context.restore();
 }
 
+function drawRhythmIndicator() {
+  const { width, height, rhythm } = game;
+  const barX = width * 0.32;
+  const barY = height * 0.255;
+  const barWidth = width * 0.36;
+  const barHeight = 10;
+  const targetStart = 0.4;
+  const targetEnd = 0.6;
+  context.save();
+  context.fillStyle = "rgba(76, 40, 27, 0.22)";
+  context.fillRect(barX, barY, barWidth, barHeight);
+  context.fillStyle = "rgba(194, 126, 35, 0.85)";
+  context.fillRect(barX + barWidth * targetStart, barY, barWidth * (targetEnd - targetStart), barHeight);
+  context.fillStyle = rhythm.flash > 0 ? "#a72f24" : "#512719";
+  context.beginPath();
+  context.arc(barX + barWidth * rhythm.phase, barY + barHeight / 2, 7 + rhythm.flash * 3, 0, Math.PI * 2);
+  context.fill();
+  drawText("RHYTHM", barX - 34, barY + 10, "bold 10px Georgia, serif", "#63331d");
+  drawText(`Score ${rhythm.score}  |  Streak ${rhythm.streak}`, width / 2, barY - 9, "12px Georgia, serif", "#6a3821");
+  drawText(rhythm.feedback, width / 2, barY + 30, "12px Georgia, serif", rhythm.feedbackTimer > 0 ? (rhythm.streak > 0 ? "#8b4f20" : "#a72f24") : "#6a3821");
+  context.restore();
+}
+
 function drawHypsometer() {
   const { width, height, elapsed, instrument } = game;
   const centerX = width / 2;
@@ -150,6 +174,7 @@ function drawHypsometer() {
   const tubeHeight = height * 0.34;
   const barometerX = centerX - width * 0.14;
   const thermometerX = centerX + width * 0.105;
+  drawRhythmIndicator();
   context.save();
   context.fillStyle = "rgba(93, 47, 27, 0.12)"; context.strokeStyle = "#63331d"; context.lineWidth = 2;
   context.beginPath(); context.arc(centerX, height * 0.51, Math.min(width, height) * 0.22, 0, Math.PI * 2); context.fill(); context.stroke();
@@ -195,7 +220,7 @@ function drawScreen() {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
-    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Calibrate, measure, and record a reading from the heated seal.", width / 2, height * 0.5, "15px Georgia, serif"); }
+    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Accurate strikes build score and streak; missed timing resets the streak.", width / 2, height * 0.55, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
@@ -222,6 +247,31 @@ function activateButton(button) {
       game.instrument.boiling = true;
       game.instrument.selected = "heater";
       game.instrument.lastMeasurement = "Boiling active - tubes responding";
+    }
+  }
+  else if (action === "rhythm-strike") {
+    const targetCenter = 0.5;
+    const accuracy = Math.abs(game.rhythm.phase - targetCenter);
+    if (accuracy <= 0.1) {
+      const perfect = accuracy <= 0.035;
+      game.rhythm.streak += 1;
+      game.rhythm.score += perfect ? 150 + game.rhythm.streak * 25 : 75 + game.rhythm.streak * 10;
+      game.rhythm.feedback = perfect ? `Perfect strike! +${150 + game.rhythm.streak * 25}` : `Good strike! +${75 + game.rhythm.streak * 10}`;
+      game.rhythm.feedbackTimer = 1.6;
+      game.rhythm.flash = 1;
+      if (game.instrument.heat >= 40) {
+        if (game.instrument.boilProgress >= 100) game.instrument.boilProgress = 0;
+        game.instrument.boiling = true;
+        game.instrument.selected = "heater";
+        game.instrument.lastMeasurement = "Rhythm activated the heating seal";
+      } else {
+        game.rhythm.feedback = "Perfect strike - increase heat to activate";
+      }
+    } else {
+      game.rhythm.streak = 0;
+      game.rhythm.feedback = accuracy < 0.22 ? "Close - strike inside the gold zone" : "Missed timing - follow the marker";
+      game.rhythm.feedbackTimer = 1.6;
+      game.rhythm.flash = 0;
     }
   }
   else if (action === "heat-up") { game.instrument.heat = Math.min(100, game.instrument.heat + 5); game.instrument.lastMeasurement = `Heat adjusted to ${game.instrument.heat}%`; }
@@ -263,13 +313,16 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key === "1") { game.instrument.selected = "barometer"; }
   else if (event.key === "2") { game.instrument.selected = "thermometer"; }
   else if (event.key === "3") { game.instrument.selected = "heater"; }
-  else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: "toggle-boil" }); }
+  else if (event.key.toLowerCase() === "b" && game.screen === "play") { activateButton({ action: game.instrument.boiling ? "toggle-boil" : "rhythm-strike" }); }
   else if (event.key.toLowerCase() === "m" && game.screen === "play") { activateButton({ action: "measure" }); }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
 function update(deltaTime) {
   game.elapsed += deltaTime;
+  game.rhythm.phase = (game.elapsed * 0.72) % 1;
+  game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
+  game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
   if (game.instrument.boiling) {
     game.instrument.boilProgress = Math.min(100, game.instrument.boilProgress + deltaTime * (4 + game.instrument.heat * 0.08));
     game.instrument.bubbles += deltaTime * 8;
