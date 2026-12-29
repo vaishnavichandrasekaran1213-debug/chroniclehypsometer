@@ -7,7 +7,7 @@ const game = {
   settings: { sound: true, candlelight: true },
   instrument: { heat: 54, pressure: 760, calibrated: false, recorded: false, selected: "barometer", lastMeasurement: "No measurement taken", boilProgress: 0, boiling: false, bubbles: 0 },
   rhythm: { phase: 0, score: 0, streak: 0, activations: 0, feedback: "Strike when the marker enters the gold zone", feedbackTimer: 0, flash: 0 },
-  elevation: { targets: [0.22, 0.48, 0.74], targetIndex: 0, indicator: 0.12, completed: 0, complete: false, feedback: "Align the marker with Target 1", feedbackTimer: 0 },
+  elevation: { targets: [0.22, 0.48, 0.74], targetIndex: 0, indicator: 0.12, inputSide: 0, targetSides: [0, 0, 0], completed: 0, complete: false, feedback: "Align the marker with Target 1", feedbackTimer: 0 },
   environment: {
     selectedShaft: 0,
     draftActive: false,
@@ -111,8 +111,9 @@ function drawBaseScene() { context.clearRect(0, 0, game.width, game.height); dra
 function drawText(text, x, y, font, color = "#512719") { context.fillStyle = color; context.font = font; context.textAlign = "center"; context.fillText(text, x, y); }
 
 function rhythmTargetBounds() {
-  const halfWidth = Math.max(0.055, 0.1 - game.ink.progress * 0.00045);
-  return { start: 0.5 - halfWidth, end: 0.5 + halfWidth };
+  const center = game.level === 2 ? 0.5 + Math.sin(game.elapsed * 1.35) * 0.16 : 0.5;
+  const halfWidth = game.level === 2 ? Math.max(0.035, 0.075 - game.ink.progress * 0.0004) : Math.max(0.055, 0.1 - game.ink.progress * 0.00045);
+  return { start: center - halfWidth, end: center + halfWidth, center };
 }
 
 function drawMarginaliaInk() {
@@ -180,6 +181,7 @@ function configureLevel(level) {
     game.elevation.targets = [0.14, 0.32, 0.5, 0.68, 0.86];
     game.elevation.indicator = 0.1;
     game.elevation.targetSides = [0, 1, 0, 1, 0];
+    game.elevation.inputSide = 0;
     game.conveyors.lanes = [
       { direction: 1, speed: 0.22, offset: 0, active: true },
       { direction: -1, speed: 0.18, offset: 0.5, active: true },
@@ -191,6 +193,7 @@ function configureLevel(level) {
     game.elevation.targets = [0.22, 0.48, 0.74];
     game.elevation.indicator = 0.12;
     game.elevation.targetSides = [0, 0, 0];
+    game.elevation.inputSide = 0;
     game.conveyors.lanes = [
       { direction: 1, speed: 0.16, offset: 0, active: true },
       { direction: -1, speed: 0.11, offset: 0.5, active: true },
@@ -208,7 +211,7 @@ function drawLevel2Room() {
   context.beginPath(); context.moveTo(width * 0.1, height * 0.27); context.lineTo(width * 0.9, height * 0.27); context.stroke();
   context.beginPath(); context.moveTo(width * 0.5, height * 0.27); context.lineTo(width * 0.5, height * 0.7); context.stroke();
   drawText("LEVEL 2  •  SPLIT ARCHIVE CHAMBER", width / 2, height * 0.19, "bold 12px Georgia, serif", "#426b55");
-  drawText("Targets alternate between the west and east shafts", width / 2, height * 0.215, "11px Georgia, serif", "#6a3821");
+  drawText("Targets alternate between the west and east shafts  •  [ ] switch side", width / 2, height * 0.215, "11px Georgia, serif", "#6a3821");
   context.restore();
 }
 
@@ -502,9 +505,8 @@ function activateButton(button) {
     }
   }
   else if (action === "rhythm-strike") {
-    const targetCenter = 0.5;
     const rhythmBounds = rhythmTargetBounds();
-    const accuracy = Math.abs(game.rhythm.phase - targetCenter);
+    const accuracy = Math.abs(game.rhythm.phase - rhythmBounds.center);
     if (game.rhythm.phase >= rhythmBounds.start && game.rhythm.phase <= rhythmBounds.end) {
       const perfect = accuracy <= Math.max(0.018, 0.035 - game.ink.progress * 0.00015);
       game.rhythm.streak += 1;
@@ -520,6 +522,11 @@ function activateButton(button) {
         game.conveyors.lastTransfer = "Special mechanic: directions reversed";
         game.rhythm.feedback = "THIRD ACTIVATION - CONVEYORS REVERSED!";
         game.rhythm.score += 200;
+      } else if (game.level === 2) {
+        const lane = game.conveyors.lanes[game.conveyors.selectedLane];
+        lane.direction *= -1;
+        game.conveyors.reversalFlash = 0.9;
+        game.conveyors.lastTransfer = `Lane ${game.conveyors.selectedLane + 1} direction changed`;
       }
       if (game.instrument.heat >= 40) {
         if (game.instrument.boilProgress >= 100) game.instrument.boilProgress = 0;
@@ -545,7 +552,12 @@ function activateButton(button) {
       const target = game.elevation.targets[game.elevation.targetIndex];
       const offset = Math.abs(game.elevation.indicator - target);
       const alignmentTolerance = Math.max(0.035, 0.065 - game.ink.progress * 0.0003);
-      if (offset <= alignmentTolerance) {
+      const targetSide = game.elevation.targetSides[game.elevation.targetIndex] || 0;
+      if (game.level === 2 && targetSide !== game.elevation.inputSide) {
+        game.ink.progress = Math.min(100, game.ink.progress + 2);
+        game.elevation.feedback = `Wrong shaft - target ${game.elevation.targetIndex + 1} is on the ${targetSide === 0 ? "west" : "east"} side`;
+        game.elevation.feedbackTimer = 1.8;
+      } else if (offset <= alignmentTolerance) {
         game.elevation.completed += 1;
         game.rhythm.score += 100;
         if (game.elevation.completed >= game.elevation.targets.length) {
@@ -605,7 +617,8 @@ function elevationGaugeAt(x, y) {
   const eastGaugeX = game.width * 0.88;
   const top = game.height * 0.34;
   const gaugeHeight = game.height * 0.32;
-  if ((Math.abs(x - gaugeX) <= 45 || (game.level === 2 && Math.abs(x - eastGaugeX) <= 45)) && y >= top - 10 && y <= top + gaugeHeight + 10) return Math.max(0, Math.min(1, (y - top) / gaugeHeight));
+  if (Math.abs(x - gaugeX) <= 45 && y >= top - 10 && y <= top + gaugeHeight + 10) { game.elevation.inputSide = 0; return Math.max(0, Math.min(1, (y - top) / gaugeHeight)); }
+  if (game.level === 2 && Math.abs(x - eastGaugeX) <= 45 && y >= top - 10 && y <= top + gaugeHeight + 10) { game.elevation.inputSide = 1; return Math.max(0, Math.min(1, (y - top) / gaugeHeight)); }
   return null;
 }
 
@@ -670,6 +683,8 @@ canvas.addEventListener("keydown", (event) => {
   else if (event.key.toLowerCase() === "z" && game.screen === "play") { game.conveyors.selectedLane = (game.conveyors.selectedLane + 1) % game.conveyors.lanes.length; }
   else if (event.key.toLowerCase() === "c" && game.screen === "play") { game.conveyors.lanes[game.conveyors.selectedLane].direction *= -1; }
   else if (event.key.toLowerCase() === "x" && game.screen === "play") { const lane = game.conveyors.lanes[game.conveyors.selectedLane]; lane.active = !lane.active; }
+  else if (event.key === "[") { game.elevation.inputSide = 0; game.elevation.feedback = "West target side selected"; }
+  else if (event.key === "]") { game.elevation.inputSide = 1; game.elevation.feedback = "East target side selected"; }
   else if (event.key === "Escape" && game.screen !== "menu") { game.screen = "menu"; game.selectedButton = 0; }
 });
 
