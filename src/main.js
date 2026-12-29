@@ -216,6 +216,28 @@ function drawTutorialRoom() {
 
 function configureLevel(level) {
   game.level = level;
+  game.instrument.heat = 54;
+  game.instrument.pressure = 760;
+  game.instrument.calibrated = false;
+  game.instrument.recorded = false;
+  game.instrument.selected = "barometer";
+  game.instrument.lastMeasurement = "No measurement taken";
+  game.instrument.boilProgress = 0;
+  game.instrument.boiling = false;
+  game.instrument.bubbles = 0;
+  game.rhythm.score = 0;
+  game.rhythm.streak = 0;
+  game.rhythm.activations = 0;
+  game.rhythm.feedback = "Strike when the marker enters the gold zone";
+  game.conveyors.transfers = 0;
+  game.conveyors.cargoReady = false;
+  game.conveyors.lastTransfer = "No measurement in transit";
+  game.conveyors.reversalFlash = 0;
+  game.ink.pulse = 0;
+  game.ink.warningTimer = 0;
+  game.environment.selectedShaft = 0;
+  game.environment.draftActive = false;
+  game.environment.lanterns = [true, false, false];
   game.elevation.targetIndex = 0;
   game.elevation.completed = 0;
   game.elevation.complete = false;
