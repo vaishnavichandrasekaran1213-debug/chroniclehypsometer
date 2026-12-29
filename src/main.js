@@ -215,6 +215,33 @@ function drawLevel2Room() {
   context.restore();
 }
 
+function drawGameHUD() {
+  if (game.screen !== "play") return;
+  const { width, height, level, elevation, rhythm, conveyors, ink } = game;
+  const x = width * 0.08;
+  const y = height * 0.035;
+  const hudWidth = width * 0.84;
+  const hudHeight = Math.max(29, height * 0.07);
+  const measurementPercent = elevation.targets.length ? Math.round((elevation.completed / elevation.targets.length) * 100) : 0;
+  const inkStatus = ink.progress >= 80 ? "CRITICAL" : ink.progress >= 50 ? "SPREADING" : "STABLE";
+  const directions = conveyors.lanes.map((lane) => lane.direction > 0 ? "->" : "<-").join(" ");
+  context.save();
+  context.fillStyle = "rgba(57, 30, 22, 0.86)";
+  context.strokeStyle = "#d6af64";
+  context.lineWidth = 1;
+  context.fillRect(x, y, hudWidth, hudHeight);
+  context.strokeRect(x, y, hudWidth, hudHeight);
+  const fields = [
+    [`LEVEL ${level}`, "#f3d994"],
+    [`MEASURE ${measurementPercent}%`, measurementPercent === 100 ? "#9dd3a8" : "#f3d994"],
+    [`ACT ${rhythm.activations % 3}/3`, "#f3d994"],
+    [`LANES ${directions}`, conveyors.reversalFlash > 0 ? "#f0a08c" : "#f3d994"],
+    [`INK ${Math.round(ink.progress)}% ${inkStatus}`, ink.progress >= 80 ? "#f0a08c" : "#f3d994"],
+  ];
+  fields.forEach(([label, color], index) => drawText(label, x + hudWidth * ((index + 0.5) / fields.length), y + hudHeight * 0.63, "bold 10px Georgia, serif", color));
+  context.restore();
+}
+
 function drawPanel(x, y, width, height) {
   context.save(); context.fillStyle = "rgba(247, 224, 158, 0.93)"; context.strokeStyle = "#63331d"; context.lineWidth = 3;
   context.shadowColor = "rgba(61, 25, 12, 0.35)"; context.shadowBlur = 18; context.fillRect(x, y, width, height); context.shadowBlur = 0; context.strokeRect(x, y, width, height);
@@ -479,6 +506,7 @@ function drawScreen() {
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
   drawMarginaliaInk();
+  drawGameHUD();
 }
 
 function activateButton(button) {
