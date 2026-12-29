@@ -170,6 +170,48 @@ function drawTutorialRoom() {
   context.restore();
 }
 
+function configureLevel(level) {
+  game.level = level;
+  game.elevation.targetIndex = 0;
+  game.elevation.completed = 0;
+  game.elevation.complete = false;
+  game.elevation.feedback = level === 2 ? "Dual targets active - align the highlighted side" : "Align the marker with Target 1";
+  if (level === 2) {
+    game.elevation.targets = [0.14, 0.32, 0.5, 0.68, 0.86];
+    game.elevation.indicator = 0.1;
+    game.elevation.targetSides = [0, 1, 0, 1, 0];
+    game.conveyors.lanes = [
+      { direction: 1, speed: 0.22, offset: 0, active: true },
+      { direction: -1, speed: 0.18, offset: 0.5, active: true },
+      { direction: 1, speed: 0.25, offset: 0.25, active: true },
+    ];
+    game.conveyors.selectedLane = 0;
+    game.ink.progress = 15;
+  } else {
+    game.elevation.targets = [0.22, 0.48, 0.74];
+    game.elevation.indicator = 0.12;
+    game.elevation.targetSides = [0, 0, 0];
+    game.conveyors.lanes = [
+      { direction: 1, speed: 0.16, offset: 0, active: true },
+      { direction: -1, speed: 0.11, offset: 0.5, active: true },
+    ];
+    game.conveyors.selectedLane = 0;
+    game.ink.progress = 0;
+    if (level === 1) resetTutorial();
+  }
+}
+
+function drawLevel2Room() {
+  const { width, height } = game;
+  context.save();
+  context.strokeStyle = "rgba(66, 107, 85, 0.38)"; context.lineWidth = 2;
+  context.beginPath(); context.moveTo(width * 0.1, height * 0.27); context.lineTo(width * 0.9, height * 0.27); context.stroke();
+  context.beginPath(); context.moveTo(width * 0.5, height * 0.27); context.lineTo(width * 0.5, height * 0.7); context.stroke();
+  drawText("LEVEL 2  •  SPLIT ARCHIVE CHAMBER", width / 2, height * 0.19, "bold 12px Georgia, serif", "#426b55");
+  drawText("Targets alternate between the west and east shafts", width / 2, height * 0.215, "11px Georgia, serif", "#6a3821");
+  context.restore();
+}
+
 function drawPanel(x, y, width, height) {
   context.save(); context.fillStyle = "rgba(247, 224, 158, 0.93)"; context.strokeStyle = "#63331d"; context.lineWidth = 3;
   context.shadowColor = "rgba(61, 25, 12, 0.35)"; context.shadowBlur = 18; context.fillRect(x, y, width, height); context.shadowBlur = 0; context.strokeRect(x, y, width, height);
@@ -253,26 +295,32 @@ function drawRhythmIndicator() {
 function drawElevationGauge() {
   const { width, height, elevation } = game;
   const x = width * 0.78;
+  const dual = game.level === 2;
+  const eastX = width * 0.88;
   const top = height * 0.34;
   const gaugeHeight = height * 0.32;
   const target = elevation.targets[elevation.targetIndex];
   context.save();
   context.strokeStyle = "#63331d"; context.lineWidth = 4;
   context.beginPath(); context.moveTo(x, top); context.lineTo(x, top + gaugeHeight); context.stroke();
+  if (dual) { context.beginPath(); context.moveTo(eastX, top); context.lineTo(eastX, top + gaugeHeight); context.stroke(); }
   for (let index = 0; index < elevation.targets.length; index += 1) {
     const targetY = top + gaugeHeight * elevation.targets[index];
     const active = index === elevation.targetIndex && !elevation.complete;
+    const targetX = dual && elevation.targetSides[index] === 1 ? eastX : x;
     context.strokeStyle = active ? "#a72f24" : "#8b6a42"; context.lineWidth = active ? 4 : 2;
-    context.beginPath(); context.moveTo(x - 25, targetY); context.lineTo(x + 25, targetY); context.stroke();
-    drawText(`T${index + 1}`, x + 42, targetY + 4, "bold 11px Georgia, serif", active ? "#a72f24" : "#6a3821");
+    context.beginPath(); context.moveTo(targetX - 25, targetY); context.lineTo(targetX + 25, targetY); context.stroke();
+    drawText(`T${index + 1}`, targetX + 42, targetY + 4, "bold 11px Georgia, serif", active ? "#a72f24" : "#6a3821");
   }
   const indicatorY = top + gaugeHeight * elevation.indicator;
+  const indicatorX = dual && elevation.targetSides[elevation.targetIndex] === 1 ? eastX : x;
   context.fillStyle = elevation.complete ? "#8d6a2b" : "#c64a26";
-  context.beginPath(); context.moveTo(x - 34, indicatorY); context.lineTo(x - 8, indicatorY - 8); context.lineTo(x - 8, indicatorY + 8); context.closePath(); context.fill();
-  context.beginPath(); context.moveTo(x + 34, indicatorY); context.lineTo(x + 8, indicatorY - 8); context.lineTo(x + 8, indicatorY + 8); context.closePath(); context.fill();
-  drawText("ELEVATION", x, top - 18, "bold 14px Georgia, serif", "#63331d");
-  drawText(elevation.complete ? "SEQUENCE COMPLETE" : `ALIGN TARGET ${elevation.targetIndex + 1}`, x, top + gaugeHeight + 24, "bold 11px Georgia, serif", elevation.complete ? "#8d6a2b" : "#a72f24");
-  drawText(elevation.feedback, x, top + gaugeHeight + 42, "11px Georgia, serif", "#6a3821");
+  context.beginPath(); context.moveTo(indicatorX - 34, indicatorY); context.lineTo(indicatorX - 8, indicatorY - 8); context.lineTo(indicatorX - 8, indicatorY + 8); context.closePath(); context.fill();
+  context.beginPath(); context.moveTo(indicatorX + 34, indicatorY); context.lineTo(indicatorX + 8, indicatorY - 8); context.lineTo(indicatorX + 8, indicatorY + 8); context.closePath(); context.fill();
+  drawText(dual ? "WEST" : "ELEVATION", x, top - 18, "bold 12px Georgia, serif", "#63331d");
+  if (dual) drawText("EAST", eastX, top - 18, "bold 12px Georgia, serif", "#63331d");
+  drawText(elevation.complete ? "SEQUENCE COMPLETE" : `ALIGN TARGET ${elevation.targetIndex + 1}`, dual ? width * 0.8 : x, top + gaugeHeight + 24, "bold 11px Georgia, serif", elevation.complete ? "#8d6a2b" : "#a72f24");
+  drawText(elevation.feedback, dual ? width * 0.8 : x, top + gaugeHeight + 42, "11px Georgia, serif", "#6a3821");
   context.restore();
 }
 
@@ -414,13 +462,14 @@ function drawHypsometer() {
 function drawScreen() {
   const { width, height } = game; drawBaseScene();
   if (game.screen === "play" && game.level === 1) drawTutorialRoom();
+  if (game.screen === "play" && game.level === 2) drawLevel2Room();
   if (game.screen === "menu") {
     drawPanel(width * 0.27, height * 0.1, width * 0.46, height * 0.82);
     drawText("Chronicle Hypsometer", width / 2, height * 0.24, `bold ${Math.max(28, width * 0.038)}px Georgia, serif`);
     drawText("An illuminated chronicle of measured heights", width / 2, height * 0.3, "16px Georgia, serif", "#6a3821");
   } else {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
-    const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: game.level === 1 ? "Level 1  •  Tutorial Room" : `Level ${game.level}` };
+    const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: game.level === 1 ? "Level 1  •  Tutorial Room" : game.level === 2 ? "Level 2  •  Dual Target Layout" : `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
     if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.36, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.42, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.48, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.54, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Every third accurate activation reverses both conveyor directions and grants a bonus.", width / 2, height * 0.66, "15px Georgia, serif"); drawText("Fading marginalia ink spreads over time, narrowing timing and alignment zones.", width / 2, height * 0.72, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
@@ -432,7 +481,7 @@ function drawScreen() {
 function activateButton(button) {
   if (!button) return;
   const action = button.action;
-  if (action === "play") { game.screen = "play"; if (game.level === 1) resetTutorial(); }
+  if (action === "play") { game.screen = "play"; configureLevel(game.level); }
   else if (action === "instructions") game.screen = "instructions";
   else if (action === "settings") game.screen = "settings";
   else if (action === "level-selection") game.screen = "levels";
@@ -524,7 +573,7 @@ function activateButton(button) {
     else game.instrument.lastMeasurement = `Barometric reading ${game.instrument.pressure} hPa`;
   }
   else if (action === "record") { game.instrument.recorded = game.instrument.calibrated && game.instrument.boilProgress >= 100; game.instrument.lastMeasurement = game.instrument.recorded ? "Measurement sealed in the chronicle" : "Boil and calibrate before recording"; if (game.instrument.recorded) markTutorial("measurement"); }
-  else if (action.startsWith("level-")) { game.level = Number(action.split("-")[1]); game.screen = "play"; if (game.level === 1) resetTutorial(); }
+  else if (action.startsWith("level-")) { configureLevel(Number(action.split("-")[1])); game.screen = "play"; }
   game.selectedButton = 0; game.hoverButton = -1;
 }
 
@@ -553,9 +602,10 @@ function componentAt(x, y) {
 function elevationGaugeAt(x, y) {
   if (game.screen !== "play") return null;
   const gaugeX = game.width * 0.78;
+  const eastGaugeX = game.width * 0.88;
   const top = game.height * 0.34;
   const gaugeHeight = game.height * 0.32;
-  if (Math.abs(x - gaugeX) <= 45 && y >= top - 10 && y <= top + gaugeHeight + 10) return Math.max(0, Math.min(1, (y - top) / gaugeHeight));
+  if ((Math.abs(x - gaugeX) <= 45 || (game.level === 2 && Math.abs(x - eastGaugeX) <= 45)) && y >= top - 10 && y <= top + gaugeHeight + 10) return Math.max(0, Math.min(1, (y - top) / gaugeHeight));
   return null;
 }
 
@@ -625,12 +675,12 @@ canvas.addEventListener("keydown", (event) => {
 
 function update(deltaTime) {
   game.elapsed += deltaTime;
-  game.rhythm.phase = (game.elapsed * 0.72) % 1;
+  game.rhythm.phase = (game.elapsed * (game.level === 2 ? 1.05 : 0.72)) % 1;
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
   game.conveyors.reversalFlash = Math.max(0, game.conveyors.reversalFlash - deltaTime);
   if (game.screen === "play") {
-    game.ink.progress = Math.min(100, game.ink.progress + deltaTime * 0.75);
+    game.ink.progress = Math.min(100, game.ink.progress + deltaTime * (game.level === 2 ? 1.2 : 0.75));
     game.ink.pulse += deltaTime;
     game.ink.warningTimer = Math.max(0, game.ink.warningTimer - deltaTime);
     if (game.ink.progress >= 80 && game.ink.warningTimer === 0) {
