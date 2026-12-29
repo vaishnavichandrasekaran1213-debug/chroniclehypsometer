@@ -29,6 +29,7 @@ const game = {
       { direction: -1, speed: 0.11, offset: 0.5, active: true },
     ],
   },
+  ink: { progress: 0, pulse: 0, warningTimer: 0 },
 };
 
 function resizeCanvas() {
@@ -108,6 +109,35 @@ function drawBaseScene() { context.clearRect(0, 0, game.width, game.height); dra
 
 function drawText(text, x, y, font, color = "#512719") { context.fillStyle = color; context.font = font; context.textAlign = "center"; context.fillText(text, x, y); }
 
+function rhythmTargetBounds() {
+  const halfWidth = Math.max(0.055, 0.1 - game.ink.progress * 0.00045);
+  return { start: 0.5 - halfWidth, end: 0.5 + halfWidth };
+}
+
+function drawMarginaliaInk() {
+  if (game.screen !== "play" || game.ink.progress <= 0) return;
+  const { width, height, elapsed, ink } = game;
+  const intensity = ink.progress / 100;
+  context.save();
+  context.globalCompositeOperation = "multiply";
+  context.fillStyle = `rgba(42, 25, 37, ${0.04 + intensity * 0.2})`;
+  context.beginPath(); context.ellipse(width * 0.08, height * (0.28 + Math.sin(elapsed * 0.2) * 0.03), width * (0.08 + intensity * 0.04), height * 0.22, -0.12, 0, Math.PI * 2); context.fill();
+  context.beginPath(); context.ellipse(width * 0.92, height * (0.68 + Math.cos(elapsed * 0.24) * 0.03), width * (0.07 + intensity * 0.05), height * 0.25, 0.15, 0, Math.PI * 2); context.fill();
+  for (let mark = 0; mark < 4; mark += 1) {
+    const y = height * (0.3 + mark * 0.14);
+    context.fillRect(width * (0.05 + intensity * 0.025), y, width * (0.025 + intensity * 0.04), 3 + intensity * 8);
+    context.fillRect(width * (0.925 - intensity * 0.025), y + 12, width * (0.025 + intensity * 0.04), 3 + intensity * 8);
+  }
+  if (intensity > 0.45) {
+    context.strokeStyle = `rgba(42, 25, 37, ${intensity * 0.28})`; context.lineWidth = 2 + intensity * 3;
+    context.beginPath(); context.moveTo(width * 0.34, height * 0.31); context.bezierCurveTo(width * 0.42, height * 0.36, width * 0.37, height * 0.47, width * 0.43, height * 0.55); context.stroke();
+    context.beginPath(); context.moveTo(width * 0.69, height * 0.37); context.bezierCurveTo(width * 0.64, height * 0.45, width * 0.7, height * 0.52, width * 0.66, height * 0.62); context.stroke();
+  }
+  context.restore();
+  const warning = intensity > 0.8 ? "INK CRITICAL" : intensity > 0.5 ? "INK SPREADING" : "MARGINALIA INK";
+  drawText(`${warning}  ${Math.round(ink.progress)}%`, width * 0.14, height * 0.16, "bold 11px Georgia, serif", intensity > 0.8 ? "#a72f24" : "#63331d");
+}
+
 function drawPanel(x, y, width, height) {
   context.save(); context.fillStyle = "rgba(247, 224, 158, 0.93)"; context.strokeStyle = "#63331d"; context.lineWidth = 3;
   context.shadowColor = "rgba(61, 25, 12, 0.35)"; context.shadowBlur = 18; context.fillRect(x, y, width, height); context.shadowBlur = 0; context.strokeRect(x, y, width, height);
@@ -172,8 +202,7 @@ function drawRhythmIndicator() {
   const barY = height * 0.255;
   const barWidth = width * 0.36;
   const barHeight = 10;
-  const targetStart = 0.4;
-  const targetEnd = 0.6;
+  const { start: targetStart, end: targetEnd } = rhythmTargetBounds();
   context.save();
   context.fillStyle = "rgba(76, 40, 27, 0.22)";
   context.fillRect(barX, barY, barWidth, barHeight);
@@ -360,10 +389,11 @@ function drawScreen() {
     drawPanel(width * 0.18, height * 0.1, width * 0.64, height * 0.82);
     const titles = { instructions: "Instructions", settings: "Settings", levels: "Choose a Level", play: `Level ${game.level}` };
     drawText(titles[game.screen], width / 2, height * 0.23, `bold ${Math.max(27, width * 0.036)}px Georgia, serif`);
-    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.39, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.45, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.5, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.55, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Every third accurate activation reverses both conveyor directions and grants a bonus.", width / 2, height * 0.65, "15px Georgia, serif"); drawText("Accurate strikes and alignments build score; delivered samples add a transfer reward.", width / 2, height * 0.7, "15px Georgia, serif"); }
+    if (game.screen === "instructions") { drawText("Study each height, then record its place in the chronicle.", width / 2, height * 0.36, "17px Georgia, serif"); drawText("Select tubes with the mouse or keys 1, 2, 3. Use arrows and Enter for controls.", width / 2, height * 0.42, "15px Georgia, serif"); drawText("Strike inside the gold rhythm zone to activate the heating seal.", width / 2, height * 0.48, "15px Georgia, serif"); drawText("Align each elevation target with the gauge, then press Measure or E.", width / 2, height * 0.54, "15px Georgia, serif"); drawText("Select conveyor lanes with the mouse. Use Z, C, and X to switch, reverse, or pause them.", width / 2, height * 0.6, "15px Georgia, serif"); drawText("Every third accurate activation reverses both conveyor directions and grants a bonus.", width / 2, height * 0.66, "15px Georgia, serif"); drawText("Fading marginalia ink spreads over time, narrowing timing and alignment zones.", width / 2, height * 0.72, "15px Georgia, serif"); }
     if (game.screen === "play") { drawHypsometer(); }
   }
   for (const [index, button] of getButtons().entries()) drawButton(button, index);
+  drawMarginaliaInk();
 }
 
 function activateButton(button) {
@@ -391,9 +421,10 @@ function activateButton(button) {
   }
   else if (action === "rhythm-strike") {
     const targetCenter = 0.5;
+    const rhythmBounds = rhythmTargetBounds();
     const accuracy = Math.abs(game.rhythm.phase - targetCenter);
-    if (accuracy <= 0.1) {
-      const perfect = accuracy <= 0.035;
+    if (game.rhythm.phase >= rhythmBounds.start && game.rhythm.phase <= rhythmBounds.end) {
+      const perfect = accuracy <= Math.max(0.018, 0.035 - game.ink.progress * 0.00015);
       game.rhythm.streak += 1;
       game.rhythm.activations += 1;
       game.rhythm.score += perfect ? 150 + game.rhythm.streak * 25 : 75 + game.rhythm.streak * 10;
@@ -417,6 +448,7 @@ function activateButton(button) {
       }
     } else {
       game.rhythm.streak = 0;
+      game.ink.progress = Math.min(100, game.ink.progress + 3);
       game.rhythm.feedback = accuracy < 0.22 ? "Close - strike inside the gold zone" : "Missed timing - follow the marker";
       game.rhythm.feedbackTimer = 1.6;
       game.rhythm.flash = 0;
@@ -429,7 +461,8 @@ function activateButton(button) {
     if (!game.elevation.complete) {
       const target = game.elevation.targets[game.elevation.targetIndex];
       const offset = Math.abs(game.elevation.indicator - target);
-      if (offset <= 0.065) {
+      const alignmentTolerance = Math.max(0.035, 0.065 - game.ink.progress * 0.0003);
+      if (offset <= alignmentTolerance) {
         game.elevation.completed += 1;
         game.rhythm.score += 100;
         if (game.elevation.completed >= game.elevation.targets.length) {
@@ -445,6 +478,7 @@ function activateButton(button) {
         }
         game.elevation.feedbackTimer = 1.8;
       } else {
+        game.ink.progress = Math.min(100, game.ink.progress + 2);
         game.elevation.feedback = offset <= 0.14 ? "Close alignment - adjust the marker" : "Incorrect elevation - try again";
         game.elevation.feedbackTimer = 1.8;
       }
@@ -549,6 +583,15 @@ function update(deltaTime) {
   game.rhythm.feedbackTimer = Math.max(0, game.rhythm.feedbackTimer - deltaTime);
   game.rhythm.flash = Math.max(0, game.rhythm.flash - deltaTime * 2.5);
   game.conveyors.reversalFlash = Math.max(0, game.conveyors.reversalFlash - deltaTime);
+  if (game.screen === "play") {
+    game.ink.progress = Math.min(100, game.ink.progress + deltaTime * 0.75);
+    game.ink.pulse += deltaTime;
+    game.ink.warningTimer = Math.max(0, game.ink.warningTimer - deltaTime);
+    if (game.ink.progress >= 80 && game.ink.warningTimer === 0) {
+      game.ink.warningTimer = 2;
+      game.elevation.feedback = "Marginalia ink is obscuring the page";
+    }
+  }
   game.elevation.feedbackTimer = Math.max(0, game.elevation.feedbackTimer - deltaTime);
   game.conveyors.lanes.forEach((lane) => {
     if (!lane.active) return;
